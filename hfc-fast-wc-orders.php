@@ -24,6 +24,9 @@ function hfc_fast_order_product( $id ) {
 	if ( ! $product || ! $product->is_purchasable() || ! $product->is_in_stock() || ! in_array( $product->get_type(), array( 'simple', 'variation' ), true ) ) {
 		return false;
 	}
+	if ( $product->is_type( 'variation' ) && in_array( '', $product->get_variation_attributes(), true ) ) {
+		return false;
+	}
 	return $product;
 }
 
@@ -44,7 +47,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		$popular = get_option( 'hfc_fast_order_popular', array() );
 		$ids     = is_array( $popular ) ? array_keys( $popular ) : array();
 	} else {
-		$ids = WC_Data_Store::load( 'product' )->search_products( $term, '', true, false, 30 );
+		$ids = WC_Data_Store::load( 'product' )->search_products( $term, '', true, false );
 	}
 	$results = array();
 	foreach ( $ids as $id ) {
@@ -135,7 +138,8 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 	if ( ! $raw_items || count( $raw_items ) > 100 ) {
 		wp_die( 'Please add between 1 and 100 products.' );
 	}
-	$items = array();
+	$items      = array();
+	$quantities = array();
 	foreach ( $raw_items as $id => $quantity ) {
 		if ( ! ctype_digit( (string) $id ) || ! is_string( $quantity ) || ! ctype_digit( $quantity ) || (int) $quantity < 1 || (int) $quantity > 10000 ) {
 			wp_die( 'Invalid product or quantity.' );
@@ -145,7 +149,15 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 		if ( ! $product || ! $product->has_enough_stock( $quantity ) || ( $product->is_sold_individually() && 1 !== $quantity ) ) {
 			wp_die( 'A product is unavailable or the requested quantity cannot be purchased.' );
 		}
+		$stock_id = $product->get_stock_managed_by_id();
+		$quantities[ $stock_id ] = ( isset( $quantities[ $stock_id ] ) ? $quantities[ $stock_id ] : 0 ) + $quantity;
 		$items[] = array( $product, $quantity );
+	}
+	foreach ( $items as $item ) {
+		$product = $item[0];
+		if ( $product->managing_stock() && ! $product->backorders_allowed() && ! $product->has_enough_stock( $quantities[ $product->get_stock_managed_by_id() ] + wc_get_held_stock_quantity( $product ) ) ) {
+			wp_die( 'The combined quantity exceeds available stock.' );
+		}
 	}
 	$shipping = isset( $_POST['shipping'] ) && is_string( $_POST['shipping'] ) ? wp_unslash( $_POST['shipping'] ) : '';
 	if ( ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $shipping ) ) {
@@ -172,7 +184,15 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 		}
 		$order->calculate_totals();
 		$order->save();
+		if ( (float) $order->get_total() <= 0 ) {
+			throw new Exception( 'A payment link requires an order total greater than zero.' );
+		}
+		wc_reserve_stock_for_order( $order );
+		wc_maybe_reduce_stock_levels( $order->get_id() );
+		wc_release_stock_for_order( $order );
 	} catch ( Exception $exception ) {
+		wc_release_stock_for_order( $order );
+		wc_maybe_increase_stock_levels( $order->get_id() );
 		$order->delete( true );
 		wp_die( esc_html( $exception->getMessage() ) );
 	}
