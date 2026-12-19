@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.17
+ * Version: 1.3.24
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -26,6 +26,14 @@ add_action( 'admin_menu', function () {
 function hfc_fast_order_product( $id ) {
 	$product = wc_get_product( $id );
 	if ( ! $product || ! $product->is_purchasable() || ! $product->is_in_stock() || ! in_array( $product->get_type(), array( 'simple', 'variation' ), true ) ) {
+		return false;
+	}
+	$copy_source = $product->get_name();
+	if ( $product->is_type( 'variation' ) ) {
+		$parent      = wc_get_product( $product->get_parent_id() );
+		$copy_source = $copy_source . ' ' . ( $parent ? $parent->get_name() : '' );
+	}
+	if ( preg_match( '/\(\s*copy\s*\)/i', $copy_source ) ) {
 		return false;
 	}
 	if ( $product->is_type( 'variation' ) && in_array( '', $product->get_variation_attributes(), true ) ) {
@@ -61,15 +69,23 @@ function hfc_fast_order_attr_value( $product, $parent, $keys ) {
 function hfc_fast_order_short_name( $product ) {
 	$parent = $product->is_type( 'variation' ) ? wc_get_product( $product->get_parent_id() ) : $product;
 	$parent = $parent ? $parent : $product;
-	$model  = html_entity_decode( wp_strip_all_tags( $parent->get_name() ), ENT_QUOTES, get_bloginfo( 'charset' ) );
-	$model  = preg_replace( '/\s*(?:[-–—,:]\s*)?\bdesigner\s+ceiling\s+fans?\b.*$/iu', '', $model );
-	$parts  = array( trim( (string) $model ) );
+	$brand  = '';
+	foreach ( array( 'product_brand', 'pa_brand', 'pa_brands' ) as $taxonomy ) {
+		if ( taxonomy_exists( $taxonomy ) ) {
+			$names = wp_get_post_terms( $parent->get_id(), $taxonomy, array( 'fields' => 'names' ) );
+			if ( $names && ! is_wp_error( $names ) ) {
+				$brand = $names[0];
+				break;
+			}
+		}
+	}
+	$parts   = array( $brand ? $brand : hfc_fast_order_attr_value( $product, $parent, array( 'brand', 'brands' ) ) );
 	$has_led = preg_match( '/\bLED\b/i', $parent->get_name() . ' ' . $product->get_name() ) || hfc_fast_order_attr_value( $product, $parent, array( 'led' ) );
 	$parts[] = $has_led ? 'LED' : 'Non-LED';
 	if ( $product->is_type( 'variation' ) ) {
 		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'motor-finish', 'finish' ) );
-		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'fan-size', 'size' ) );
 		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'blade-colour', 'blade-color', 'blade-finish', 'colour', 'color' ) );
+		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'fan-size', 'size' ) );
 	}
 	$parts = array_filter( $parts, 'strlen' );
 	$sku   = $product->get_sku();
@@ -393,6 +409,9 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 		}
 	}
 	$choice = $data['shipping_choice'];
+	if ( '' === $choice && $rates ) {
+		$choice = array_key_first( $rates );
+	}
 	if ( 'manual' === $choice ) {
 		if ( $data['shipping_manual'] > 0 ) {
 			$shipping_item = new WC_Order_Item_Shipping();
@@ -401,7 +420,7 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 			$shipping_item->set_total( wc_format_decimal( $data['shipping_manual'] ) );
 			$order->add_item( $shipping_item );
 		}
-	} elseif ( '' !== $choice ) {
+	} elseif ( ! in_array( $choice, array( '', 'none' ), true ) ) {
 		if ( ! isset( $rates[ $choice ] ) ) {
 			$notices[] = 'The selected shipping method is no longer available.';
 		} else {
@@ -575,6 +594,8 @@ function hfc_fast_order_page() {
 		#hfc-items-table col:nth-child(6){width:115px}
 		#hfc-items-table col:nth-child(7){width:70px}
 		#hfc-items-table input[type=number]{width:70px}
+		.hfc-custom-line{display:flex;align-items:center;gap:12px}
+		.hfc-custom-fee-icon{display:inline-flex;flex:0 0 48px;width:48px;height:48px;align-items:center;justify-content:center;border-radius:4px;background:#f0f0f1;color:#2271b1;font-size:24px;font-weight:700}
 		#hfc-results .button,#hfc-customer-results .button{display:block;margin-bottom:2px;text-align:left;height:auto;min-height:0;padding:1px 8px;line-height:1.7;font-size:13px;white-space:normal}
 		#hfc-results{width:100%;max-height:248px;overflow-y:auto;box-sizing:border-box}
 		#hfc-results .button{width:100%;box-sizing:border-box}
@@ -591,13 +612,17 @@ function hfc_fast_order_page() {
 		#hfc-items-table tfoot td{vertical-align:top}
 		#hfc-items-table tfoot input[type=text],#hfc-items-table tfoot input[type=number]{width:110px}
 		#hfc-items-table tfoot th label{display:inline-block}
-		#hfc-summary{margin-top:12px;padding:12px 0}
+		#hfc-discount-controls{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+		#hfc-discount-controls label{display:inline-flex;align-items:center;gap:4px;width:auto;margin:0;text-align:left}
+		#hfc-discount-controls input[type=radio]{width:16px;min-width:16px;margin:0}
+		#hfc-discount-controls input[type=number]{flex:0 0 110px;margin:0}
+		#hfc-summary{box-sizing:border-box;margin-top:12px;padding:12px 70px 12px 0}
 		#hfc-summary table{width:330px;margin-left:auto;border-collapse:collapse}
 		#hfc-summary th{text-align:right;font-weight:400;padding:5px 16px}
 		#hfc-summary td{text-align:right;font-weight:700;padding:5px 0;min-width:110px}
 		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{padding-top:12px;font-weight:700}
-		#hfc-summary th small{display:block;font-weight:400;color:#646970}
 		#hfc-items-table tfoot #hfc-rates{text-align:left;white-space:normal}
+		#hfc-items-table tfoot .hfc-item-spacer{border-bottom:0}
 		#hfc-items-table #hfc-rates label{display:flex;align-items:center;gap:6px;min-height:28px;width:auto;margin:2px 0;text-align:left}
 		#hfc-items-table #hfc-rates input[type=radio]{flex:0 0 auto;width:16px;min-width:16px;margin:0}
 		#hfc-items-table #hfc-rates input[type=number]{flex:0 1 110px;width:110px;margin-left:4px}
@@ -632,10 +657,10 @@ function hfc_fast_order_page() {
 					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="7">No products added.</td></tr></tbody>
 					<tfoot>
 						<tr><th colspan="3"><label for="hfc-coupons">Coupons</label> <input id="hfc-coupons" type="text" name="coupons" placeholder="Code(s), comma separated"><div id="hfc-coupon-notices" class="hfc-notice" aria-live="polite"></div></th><td id="hfc-coupon"></td><td id="hfc-coupon-tax"></td><td id="hfc-coupon-inc"></td><td></td></tr>
-						<tr><th colspan="3">Discount <select name="discount_type" aria-label="Discount type"><option value="fixed">Amount</option><option value="percent">%</option></select> <input type="number" name="discount_amount" min="0" step="0.01" value="" aria-label="Discount"></th><td id="hfc-discount"></td><td id="hfc-discount-tax"></td><td id="hfc-discount-inc"></td><td></td></tr>
-						<tr><th colspan="3" id="hfc-rates">
+						<tr><th colspan="3"><div id="hfc-discount-controls"><span>Discount</span><label><input type="radio" name="discount_type" value="fixed" checked> Amount</label><label><input type="radio" name="discount_type" value="percent"> %</label><input type="number" name="discount_amount" min="0" step="0.01" value="" aria-label="Discount amount"></div></th><td id="hfc-discount"></td><td id="hfc-discount-tax"></td><td id="hfc-discount-inc"></td><td></td></tr>
+						<tr><td class="hfc-item-spacer"></td><th colspan="2" id="hfc-rates">
 							<div id="hfc-ship-info"></div>
-							<label><input type="radio" name="shipping_choice" value="" checked> No shipping charge</label>
+							<label><input type="radio" name="shipping_choice" value="none"> No shipping charge</label>
 							<span id="hfc-rate-list"></span>
 							<label><input type="radio" name="shipping_choice" value="manual"> Custom amount (ex tax) <input type="number" name="shipping_manual" min="0" step="0.01" value=""></label>
 						</th><td id="hfc-shipping"></td><td id="hfc-shipping-tax"></td><td id="hfc-shipping-inc"></td><td></td></tr>
@@ -647,7 +672,7 @@ function hfc_fast_order_page() {
 						<tr><th>Fees:</th><td id="hfc-fees"></td></tr>
 						<tr><th>Discount:</th><td id="hfc-discount-all"></td></tr>
 						<tr><th>Shipping:</th><td id="hfc-shipping-sum">—</td></tr>
-						<tr><th>VAT:<small id="hfc-taxes"></small></th><td id="hfc-tax-total">—</td></tr>
+						<tr><th>VAT:</th><td id="hfc-tax-total">—</td></tr>
 						<tr class="hfc-grand"><th>Order total:</th><td id="hfc-grand">—</td></tr>
 					</table>
 				</div>
@@ -714,7 +739,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.17', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.24', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
@@ -726,7 +751,7 @@ function hfc_fast_order_create() {
 		throw new Exception( 'Not allowed.' );
 	}
 	$data  = hfc_fast_order_parse( true );
-	$rates = in_array( $data['shipping_choice'], array( '', 'manual' ), true ) ? array() : hfc_fast_order_rates( $data );
+	$rates = in_array( $data['shipping_choice'], array( 'manual', 'none' ), true ) ? array() : hfc_fast_order_rates( $data );
 	$order = wc_create_order( array( 'created_via' => 'hfc-fast-orders', 'customer_id' => $data['customer_id'] ) );
 	if ( is_wp_error( $order ) ) {
 		throw new Exception( $order->get_error_message() );
@@ -809,7 +834,16 @@ add_action( 'wp_ajax_hfc_fast_order_email', function () {
 	if ( empty( $emails['WC_Email_Customer_Invoice'] ) ) {
 		wp_send_json_error( 'The customer invoice email is not available.' );
 	}
-	$emails['WC_Email_Customer_Invoice']->trigger( $order->get_id(), $order );
+	$additional_content = static function ( $content ) {
+		$content = is_string( $content ) && '' !== trim( $content ) ? trim( $content ) . "\n\n" : '';
+		return $content . 'Please check the order is correct and click the payment link to pay.';
+	};
+	add_filter( 'woocommerce_email_additional_content_customer_invoice', $additional_content, 10, 1 );
+	try {
+		$emails['WC_Email_Customer_Invoice']->trigger( $order->get_id(), $order );
+	} finally {
+		remove_filter( 'woocommerce_email_additional_content_customer_invoice', $additional_content, 10 );
+	}
 	$order->add_order_note( 'Order details emailed to ' . $order->get_billing_email() . ' from Fast Order Entry.' );
 	wp_send_json_success( 'Order details emailed to ' . $order->get_billing_email() . '.' );
 } );
