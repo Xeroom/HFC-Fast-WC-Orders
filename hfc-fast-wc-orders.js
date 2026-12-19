@@ -472,6 +472,21 @@
 				postcodeStatus.textContent = 'Address selected.';
 				schedulePreview();
 			});
+			button.addEventListener('keydown', function (event) {
+				const buttons = Array.from(postcodeResults.querySelectorAll('button'));
+				const current = buttons.indexOf(button);
+				let next = current;
+				if (event.key === 'ArrowDown') next = Math.min(buttons.length - 1, current + 1);
+				else if (event.key === 'ArrowUp') next = current > 0 ? current - 1 : -1;
+				else if (event.key === 'Escape') {
+					event.preventDefault();
+					postcodeInput.focus();
+					return;
+				} else return;
+				event.preventDefault();
+				if (next < 0) postcodeInput.focus();
+				else buttons[next].focus();
+			});
 			postcodeResults.appendChild(button);
 		});
 		postcodeResults.hidden = false;
@@ -527,10 +542,17 @@
 		postcodeTimer = setTimeout(lookupPostcode, 100);
 	});
 	postcodeInput.addEventListener('keydown', function (event) {
-		if (event.key !== 'Enter') return;
-		event.preventDefault();
-		clearTimeout(postcodeTimer);
-		lookupPostcode();
+		if (event.key === 'ArrowDown') {
+			const first = postcodeResults.querySelector('button');
+			if (first) {
+				event.preventDefault();
+				first.focus();
+			}
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+			clearTimeout(postcodeTimer);
+			lookupPostcode();
+		}
 	});
 
 	const shipToggle = document.getElementById('hfc-ship-different');
