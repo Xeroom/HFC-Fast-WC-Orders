@@ -125,7 +125,7 @@ function hfc_fo_install_update( $remote_ver ) {
 }
 
 function hfc_fo_handle_update() {
-	if ( ! current_user_can( 'manage_woocommerce' ) || ! current_user_can( 'update_plugins' ) ) {
+	if ( ! current_user_can( 'manage_woocommerce' ) ) {
 		wp_die( 'Unauthorized.', '', array( 'response' => 403 ) );
 	}
 	check_admin_referer( 'hfc_fast_order_update' );
@@ -165,8 +165,6 @@ function hfc_fo_render_update_ui() {
 		$class = 'success' === $notice['type'] ? 'notice-success' : 'notice-error';
 		echo '<div class="notice ' . esc_attr( $class ) . '"><p>' . esc_html( $notice['message'] ) . '</p></div>';
 	}
-	if ( current_user_can( 'update_plugins' ) ) {
-		$url = wp_nonce_url( admin_url( 'admin-post.php?action=hfc_fast_order_update' ), 'hfc_fast_order_update' );
-		echo '<p><a href="' . esc_url( $url ) . '" class="button">🔄 Check &amp; Install Update (v' . esc_html( hfc_fo_installed_version() ) . ')</a></p>';
-	}
+	$url = wp_nonce_url( admin_url( 'admin-post.php?action=hfc_fast_order_update' ), 'hfc_fast_order_update' );
+	echo '<p><a href="' . esc_url( $url ) . '" class="button">🔄 Check &amp; Install Update (v' . esc_html( hfc_fo_installed_version() ) . ')</a></p>';
 }

@@ -14,4 +14,4 @@ The billing address is also used for shipping. Shipping is a manually entered ch
 
 ## Updates
 
-On **WooCommerce → Fast order**, the **Check & Install Update (vX.Y.Z)** button shows the installed version, compares it with the `main` branch on GitHub and installs a newer version in place. It requires the `update_plugins` capability. Bump the `Version:` header in `hfc-fast-wc-orders.php` for each release.
+On **WooCommerce → Fast order**, the **Check & Install Update (vX.Y.Z)** button shows the installed version, compares it with the `main` branch on GitHub and installs a newer version in place. It requires the `manage_woocommerce` capability, like the rest of the tool. Bump the `Version:` header in `hfc-fast-wc-orders.php` for each release.
