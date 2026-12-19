@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.32
+ * Version: 1.3.34
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -444,6 +444,10 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 		$shipping_item->set_total( '0' );
 	}
 	$order->add_item( $shipping_item );
+	if ( $persist ) {
+		$shipping_item->set_order_id( $order->get_id() );
+		$shipping_item->save();
+	}
 	$order->calculate_totals();
 	if ( $persist ) {
 		$order->save();
@@ -589,7 +593,7 @@ function hfc_fast_order_page() {
 		$url = $order->get_checkout_payment_url();
 		echo '<div class="notice notice-success"><p>Order #' . esc_html( $order->get_order_number() ) . ' created. Share this payment link with the customer:</p>';
 		echo '<p><input type="text" class="large-text" readonly value="' . esc_attr( $url ) . '" onclick="this.select()"></p>';
-		echo '<p><a href="' . esc_url( $order->get_edit_order_url() ) . '">View order</a></p></div>';
+		echo '<p><a href="' . esc_url( $order->get_edit_order_url() ) . '">View Order in WC</a></p></div>';
 	}
 	?>
 	<style>
@@ -691,7 +695,7 @@ function hfc_fast_order_page() {
 					</div>
 					<div id="hfc-message" role="status" aria-live="polite"></div>
 					<p id="hfc-actions">
-						<a class="button button-primary" id="hfc-view-order" href="#" hidden>View order</a>
+						<a class="button button-primary" id="hfc-view-order" href="#" hidden>View Order in WC</a>
 						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
 						<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
 					</p>
@@ -778,7 +782,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.32', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.34', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
