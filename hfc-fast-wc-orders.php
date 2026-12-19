@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.34
+ * Version: 1.3.36
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -608,8 +608,10 @@ function hfc_fast_order_page() {
 		#hfc-side{grid-column:2;grid-row:1}
 		#hfc-side input,#hfc-side select{box-sizing:border-box;width:100%;min-height:28px;margin-bottom:3px;padding:2px 6px}
 		#hfc-side label{font-size:12px;line-height:1.3}
-		#hfc-side h2{margin-bottom:6px}
-		#hfc-side p{margin:4px 0}
+		#hfc-side h2{margin-bottom:4px}
+		#hfc-side p{margin:2px 0}
+		#hfc-customer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+		#hfc-customer-heading button{flex:0 0 auto}
 		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
 		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:8px;border-bottom:1px solid #eee}
@@ -734,12 +736,11 @@ function hfc_fast_order_page() {
 				</div>
 			</div>
 			<div class="hfc-box" id="hfc-side">
-				<h2>Find or create a customer</h2>
+				<div id="hfc-customer-heading"><h2>Find or create a customer</h2><button type="button" class="button button-small" id="hfc-customer-clear">Use guest instead</button></div>
 				<label for="hfc-customer-search">Search existing customers</label>
 				<input id="hfc-customer-search" type="search" placeholder="Name or email…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-customer-results">
 				<div id="hfc-customer-results" role="listbox" aria-live="polite"></div>
 				<p id="hfc-customer-selected" aria-live="polite">Guest customer</p>
-				<p><button type="button" class="button" id="hfc-customer-clear">Use guest instead</button></p>
 				<h2>Billing details</h2>
 				<label for="hfc-first">First name</label><input id="hfc-first" name="first_name" required>
 				<label for="hfc-last">Last name</label><input id="hfc-last" name="last_name" required>
@@ -748,13 +749,13 @@ function hfc_fast_order_page() {
 				<label for="hfc-address">Address</label><input id="hfc-address" name="address_1">
 				<label for="hfc-city">City</label><input id="hfc-city" name="city">
 				<label for="hfc-postcode">Postcode</label><input id="hfc-postcode" name="postcode">
+				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
 				<label for="hfc-country">Country</label><select id="hfc-country" name="country">
 					<option value="">Select a country</option>
 					<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
 						<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
 					<?php endforeach; ?>
 				</select>
-				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
 				<p><label><input type="checkbox" id="hfc-ship-different" name="ship_different" value="1" style="width:auto"> Ship to a different address?</label></p>
 				<div id="hfc-ship-fields" hidden>
 					<h2>Shipping address</h2>
@@ -763,12 +764,12 @@ function hfc_fast_order_page() {
 					<label for="hfc-ship-address">Address</label><input id="hfc-ship-address" name="ship_address_1">
 					<label for="hfc-ship-city">City</label><input id="hfc-ship-city" name="ship_city">
 					<label for="hfc-ship-postcode">Postcode</label><input id="hfc-ship-postcode" name="ship_postcode">
+					<label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state">
 					<label for="hfc-ship-country">Country</label><select id="hfc-ship-country" name="ship_country">
 						<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
 							<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
 						<?php endforeach; ?>
 					</select>
-					<label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state">
 				</div>
 			</div>
 			<div class="hfc-box" id="hfc-notes-column">
@@ -782,7 +783,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.34', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.36', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
