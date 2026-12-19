@@ -232,14 +232,79 @@
 		schedulePreview();
 	});
 
+	const message = document.getElementById('hfc-message');
+	const emailButton = document.getElementById('hfc-email-order');
+	const viewLink = document.getElementById('hfc-view-order');
+	let createdOrder = 0;
+
+	function showMessage(type, text, link) {
+		message.replaceChildren();
+		const box = document.createElement('div');
+		box.className = 'notice notice-' + type + ' inline';
+		const paragraph = document.createElement('p');
+		paragraph.textContent = text;
+		box.appendChild(paragraph);
+		if (link) {
+			const field = document.createElement('input');
+			field.type = 'text';
+			field.className = 'large-text';
+			field.readOnly = true;
+			field.value = link;
+			field.addEventListener('click', function () { field.select(); });
+			const wrapper = document.createElement('p');
+			wrapper.appendChild(field);
+			box.appendChild(wrapper);
+		}
+		message.appendChild(box);
+		box.scrollIntoView({ block: 'nearest' });
+	}
+
 	form.addEventListener('submit', function (event) {
+		event.preventDefault();
+		if (createdOrder) return;
 		if (!items.querySelector('input')) {
-			event.preventDefault();
 			status.textContent = 'Add at least one product.';
+			showMessage('error', 'Order not created: add at least one product.');
 			search.focus();
 			return;
 		}
-		form.querySelector('input[type="submit"]').disabled = true;
+		const submit = form.querySelector('input[type="submit"]');
+		submit.disabled = true;
+		showMessage('info', 'Creating order…');
+		post('hfc_fast_order_create', new FormData(form))
+			.then(function (response) {
+				if (!response.success) {
+					submit.disabled = false;
+					showMessage('error', 'Order not created: ' + (typeof response.data === 'string' ? response.data : 'an unexpected error occurred.'));
+					return;
+				}
+				createdOrder = response.data.id;
+				showMessage('success', 'Order #' + response.data.number + ' created. Share this payment link with the customer:', response.data.paymentUrl);
+				viewLink.href = response.data.viewUrl;
+				viewLink.hidden = false;
+				emailButton.disabled = false;
+			})
+			.catch(function () {
+				submit.disabled = false;
+				showMessage('error', 'Order not created: the request failed. Check Orders before trying again.');
+			});
+	});
+
+	emailButton.addEventListener('click', function () {
+		if (!createdOrder) return;
+		emailButton.disabled = true;
+		const body = new FormData();
+		body.set('order_id', String(createdOrder));
+		post('hfc_fast_order_email', body)
+			.then(function (response) {
+				showMessage(response.success ? 'success' : 'error', response.success ? response.data : 'Email not sent: ' + response.data);
+			})
+			.catch(function () { showMessage('error', 'Email not sent: the request failed.'); })
+			.then(function () { emailButton.disabled = false; });
+	});
+
+	document.getElementById('hfc-new-order').addEventListener('click', function () {
+		window.location.href = window.location.pathname + '?page=hfc-fast-order';
 	});
 
 	const customerSearch = document.getElementById('hfc-customer-search');

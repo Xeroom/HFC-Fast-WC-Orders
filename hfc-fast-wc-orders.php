@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.5
+ * Version: 1.3.6
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -570,30 +570,31 @@ function hfc_fast_order_page() {
 				</div>
 			</div>
 		</div>
+		<div id="hfc-message" role="status" aria-live="polite"></div>
+		<p id="hfc-actions">
+			<a class="button button-primary" id="hfc-view-order" href="#" hidden>View order</a>
+			<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
+			<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
+		</p>
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.5', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.6', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
 	) );
 }
 
-add_action( 'admin_post_hfc_fast_order_create', function () {
+function hfc_fast_order_create() {
 	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
-		wp_die( 'Not allowed.', '', array( 'response' => 403 ) );
+		throw new Exception( 'Not allowed.' );
 	}
-	check_admin_referer( 'hfc_fast_order_create' );
-	try {
-		$data = hfc_fast_order_parse( true );
-	} catch ( Exception $exception ) {
-		wp_die( esc_html( $exception->getMessage() ) );
-	}
+	$data  = hfc_fast_order_parse( true );
 	$rates = in_array( $data['shipping_choice'], array( '', 'manual' ), true ) ? array() : hfc_fast_order_rates( $data );
 	$order = wc_create_order( array( 'created_via' => 'hfc-fast-orders', 'customer_id' => $data['customer_id'] ) );
 	if ( is_wp_error( $order ) ) {
-		wp_die( esc_html( $order->get_error_message() ) );
+		throw new Exception( $order->get_error_message() );
 	}
 	try {
 		$notices = array();
@@ -615,7 +616,7 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 		wc_release_stock_for_order( $order );
 		wc_maybe_increase_stock_levels( $order->get_id() );
 		$order->delete( true );
-		wp_die( esc_html( $exception->getMessage() ) );
+		throw $exception;
 	}
 	$popular = get_option( 'hfc_fast_order_popular', array() );
 	$popular = is_array( $popular ) ? $popular : array();
@@ -625,6 +626,55 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 	}
 	arsort( $popular );
 	update_option( 'hfc_fast_order_popular', array_slice( $popular, 0, 100, true ), false );
+	return $order;
+}
+
+add_action( 'admin_post_hfc_fast_order_create', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
+		wp_die( 'Not allowed.', '', array( 'response' => 403 ) );
+	}
+	check_admin_referer( 'hfc_fast_order_create' );
+	try {
+		$order = hfc_fast_order_create();
+	} catch ( Exception $exception ) {
+		wp_die( esc_html( $exception->getMessage() ) );
+	}
 	wp_safe_redirect( add_query_arg( array( 'page' => 'hfc-fast-order', 'order_id' => $order->get_id() ), admin_url( 'admin.php' ) ) );
 	exit;
+} );
+
+add_action( 'wp_ajax_hfc_fast_order_create', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
+		wp_send_json_error( 'Not allowed.', 403 );
+	}
+	check_ajax_referer( 'hfc_fast_order_create' );
+	try {
+		$order = hfc_fast_order_create();
+	} catch ( Exception $exception ) {
+		wp_send_json_error( $exception->getMessage() );
+	}
+	wp_send_json_success( array(
+		'id'          => $order->get_id(),
+		'number'      => $order->get_order_number(),
+		'paymentUrl'  => $order->get_checkout_payment_url(),
+		'viewUrl'     => $order->get_edit_order_url(),
+	) );
+} );
+
+add_action( 'wp_ajax_hfc_fast_order_email', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
+		wp_send_json_error( 'Not allowed.', 403 );
+	}
+	check_ajax_referer( 'hfc_fast_order_products', 'nonce' );
+	$order = wc_get_order( isset( $_POST['order_id'] ) ? absint( $_POST['order_id'] ) : 0 );
+	if ( ! $order || 'hfc-fast-orders' !== $order->get_created_via() || ! is_email( $order->get_billing_email() ) ) {
+		wp_send_json_error( 'This order cannot be emailed.' );
+	}
+	$emails = WC()->mailer()->get_emails();
+	if ( empty( $emails['WC_Email_Customer_Invoice'] ) ) {
+		wp_send_json_error( 'The customer invoice email is not available.' );
+	}
+	$emails['WC_Email_Customer_Invoice']->trigger( $order->get_id(), $order );
+	$order->add_order_note( 'Order details emailed to ' . $order->get_billing_email() . ' from Fast Order Entry.' );
+	wp_send_json_success( 'Order details emailed to ' . $order->get_billing_email() . '.' );
 } );
