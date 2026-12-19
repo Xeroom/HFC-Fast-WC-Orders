@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.7
+ * Version: 1.3.8
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -227,8 +227,29 @@ function hfc_fast_order_parse( $strict ) {
 		throw new Exception( 'The selected customer does not exist.' );
 	}
 	$raw_items = isset( $_POST['items'] ) && is_array( $_POST['items'] ) ? wp_unslash( $_POST['items'] ) : array();
-	if ( ! $raw_items || count( $raw_items ) > 100 ) {
-		throw new Exception( 'Please add between 1 and 100 products.' );
+	$raw_custom = isset( $_POST['custom'] ) && is_array( $_POST['custom'] ) ? wp_unslash( $_POST['custom'] ) : array();
+	if ( ( ! $raw_items && ! $raw_custom ) || count( $raw_items ) > 100 || count( $raw_custom ) > 50 ) {
+		throw new Exception( 'Please add at least one product, custom product or fee.' );
+	}
+	$custom = array();
+	foreach ( $raw_custom as $index => $line ) {
+		if ( ! ctype_digit( (string) $index ) || ! is_array( $line ) ) {
+			throw new Exception( 'Invalid custom line.' );
+		}
+		$type   = isset( $line['type'] ) && 'fee' === $line['type'] ? 'fee' : 'product';
+		$name   = isset( $line['name'] ) && is_string( $line['name'] ) ? sanitize_text_field( $line['name'] ) : '';
+		$amount = isset( $line['amount'] ) && is_string( $line['amount'] ) ? $line['amount'] : '';
+		$qty    = isset( $line['qty'] ) && is_string( $line['qty'] ) ? $line['qty'] : '1';
+		if ( '' === $name || strlen( $name ) > 200 || ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $amount ) || (float) $amount <= 0 || ! ctype_digit( $qty ) || (int) $qty < 1 || (int) $qty > 10000 ) {
+			throw new Exception( 'A custom product or fee needs a name, a positive amount and a valid quantity.' );
+		}
+		$custom[ (int) $index ] = array(
+			'type'    => $type,
+			'name'    => $name,
+			'amount'  => (float) $amount,
+			'qty'     => 'fee' === $type ? 1 : (int) $qty,
+			'taxable' => ! empty( $line['taxable'] ),
+		);
 	}
 	$items      = array();
 	$quantities = array();
@@ -265,6 +286,7 @@ function hfc_fast_order_parse( $strict ) {
 		'ship'            => $ship,
 		'customer_id'     => $customer_id,
 		'items'           => $items,
+		'custom'          => $custom,
 		'coupons'         => array_slice( array_keys( $coupons ), 0, 10 ),
 		'discount_type'   => $discount_type,
 		'discount'        => $discount,
@@ -340,6 +362,25 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices ) {
 			throw new Exception( 'Could not add a product to the order.' );
 		}
 	}
+	foreach ( $data['custom'] as $index => $line ) {
+		if ( 'fee' === $line['type'] ) {
+			$fee = new WC_Order_Item_Fee();
+			$fee->set_name( $line['name'] );
+			$fee->set_tax_status( $line['taxable'] ? 'taxable' : 'none' );
+			$fee->set_total( wc_format_decimal( $line['amount'] ) );
+			$fee->add_meta_data( '_hfc_custom', $index );
+			$order->add_item( $fee );
+		} else {
+			$product_item = new WC_Order_Item_Product();
+			$product_item->set_name( $line['name'] );
+			$product_item->set_quantity( $line['qty'] );
+			$product_item->set_tax_class( $line['taxable'] ? '' : 'zero-rate' );
+			$product_item->set_subtotal( wc_format_decimal( $line['amount'] * $line['qty'] ) );
+			$product_item->set_total( wc_format_decimal( $line['amount'] * $line['qty'] ) );
+			$product_item->add_meta_data( '_hfc_custom', $index );
+			$order->add_item( $product_item );
+		}
+	}
 	$order->calculate_totals();
 	$order->save();
 	foreach ( $data['coupons'] as $code ) {
@@ -357,6 +398,7 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices ) {
 			$fee->set_name( 'percent' === $data['discount_type'] ? 'Discount (' . wc_format_decimal( $data['discount'] ) . '%)' : 'Discount' );
 			$fee->set_tax_status( 'taxable' );
 			$fee->set_total( -$amount );
+			$fee->add_meta_data( '_hfc_discount', '1' );
 			$order->add_item( $fee );
 		}
 	}
@@ -391,7 +433,7 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		wp_send_json_error( 'Not allowed.', 403 );
 	}
 	check_ajax_referer( 'hfc_fast_order_products', 'nonce' );
-	if ( empty( $_POST['items'] ) ) {
+	if ( empty( $_POST['items'] ) && empty( $_POST['custom'] ) ) {
 		wp_send_json_success( array( 'empty' => true ) );
 	}
 	$order = false;
@@ -404,15 +446,32 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		}
 		$notices = array();
 		hfc_fast_order_build( $order, $data, $rates, $notices );
-		$lines = array();
+		$lines  = array();
+		$custom = array();
 		foreach ( $order->get_items() as $line ) {
-			$qty     = max( 1, $line->get_quantity() );
-			$lines[] = array(
-				'id'    => (int) ( $line->get_variation_id() ? $line->get_variation_id() : $line->get_product_id() ),
+			$qty   = max( 1, $line->get_quantity() );
+			$entry = array(
 				'price' => hfc_fast_order_money( (float) $line->get_subtotal() / $qty ),
 				'total' => hfc_fast_order_money( $line->get_subtotal() ),
 				'gross' => hfc_fast_order_money( (float) $line->get_subtotal() + (float) $line->get_subtotal_tax() ),
 			);
+			if ( '' !== (string) $line->get_meta( '_hfc_custom' ) ) {
+				$custom[ (int) $line->get_meta( '_hfc_custom' ) ] = $entry;
+			} else {
+				$lines[] = array( 'id' => (int) ( $line->get_variation_id() ? $line->get_variation_id() : $line->get_product_id() ) ) + $entry;
+			}
+		}
+		$fees = 0.0;
+		foreach ( $order->get_fees() as $fee ) {
+			if ( '' !== (string) $fee->get_meta( '_hfc_custom' ) ) {
+				$entry = array(
+					'price' => hfc_fast_order_money( $fee->get_total() ),
+					'total' => hfc_fast_order_money( $fee->get_total() ),
+					'gross' => hfc_fast_order_money( (float) $fee->get_total() + (float) $fee->get_total_tax() ),
+				);
+				$custom[ (int) $fee->get_meta( '_hfc_custom' ) ] = $entry;
+				$fees += (float) $fee->get_total();
+			}
 		}
 		$taxes = array();
 		foreach ( $order->get_tax_totals() as $tax ) {
@@ -420,7 +479,9 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		}
 		$discount = (float) $order->get_discount_total();
 		foreach ( $order->get_fees() as $fee ) {
-			$discount += abs( (float) $fee->get_total() );
+			if ( $fee->get_meta( '_hfc_discount' ) ) {
+				$discount += abs( (float) $fee->get_total() );
+			}
 		}
 		$rate_list = array();
 		foreach ( $rates as $rate ) {
@@ -428,6 +489,8 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		}
 		wp_send_json_success( array(
 			'lines'    => $lines,
+			'custom'   => $custom,
+			'fees'     => $fees > 0 ? hfc_fast_order_money( $fees ) : '',
 			'subtotal' => hfc_fast_order_money( $order->get_subtotal() ),
 			'discount' => $discount > 0 ? hfc_fast_order_money( $discount ) : '',
 			'shipping' => hfc_fast_order_money( $order->get_shipping_total() ),
@@ -496,6 +559,16 @@ function hfc_fast_order_page() {
 			<div class="hfc-box">
 				<h2>Order details</h2>
 				<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off">
+				<p><button type="button" class="button button-primary" id="hfc-custom-toggle">Add custom product or fee</button></p>
+				<div id="hfc-custom-panel" hidden style="background:#f6f7f7;border:1px solid #c3c4c7;padding:10px;margin-bottom:10px">
+					<select id="hfc-custom-type" aria-label="Type"><option value="product">Custom product</option><option value="fee">Fee</option></select>
+					<input id="hfc-custom-name" type="text" placeholder="Name / description" aria-label="Name">
+					<input id="hfc-custom-amount" type="number" min="0" step="0.01" placeholder="Amount ex tax" aria-label="Amount excluding tax">
+					<input id="hfc-custom-qty" type="number" min="1" max="10000" step="1" value="1" aria-label="Quantity" style="width:70px">
+					<label><input id="hfc-custom-taxable" type="checkbox" checked> Taxable</label>
+					<button type="button" class="button button-primary" id="hfc-custom-add">Add to order</button>
+					<span id="hfc-custom-error" class="hfc-notice"></span>
+				</div>
 				<p id="hfc-search-status" aria-live="polite"></p>
 				<div id="hfc-results"></div>
 				<table id="hfc-items-table">
@@ -512,6 +585,7 @@ function hfc_fast_order_page() {
 					<div>
 						<table id="hfc-totals-table">
 							<tr><th>Subtotal</th><td id="hfc-subtotal">—</td></tr>
+							<tr><th>Fees</th><td id="hfc-fees"></td></tr>
 							<tr><th><label for="hfc-coupons">Coupons</label></th><td><input id="hfc-coupons" type="text" name="coupons" placeholder="Code(s), comma separated"><div id="hfc-coupon-notices" class="hfc-notice" aria-live="polite"></div></td></tr>
 							<tr><th>Discount</th><td>
 								<select name="discount_type" aria-label="Discount type"><option value="fixed">Amount</option><option value="percent">%</option></select>
@@ -580,7 +654,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.7', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.8', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

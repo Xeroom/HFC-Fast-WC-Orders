@@ -149,6 +149,14 @@
 			setText('hfc-coupon-notices', '');
 			return;
 		}
+		setText('hfc-fees', data.fees || '');
+		Object.keys(data.custom || {}).forEach(function (index) {
+			const row = document.getElementById('hfc-custom-' + index);
+			if (!row) return;
+			row.querySelector('.hfc-price').textContent = data.custom[index].price;
+			row.querySelector('.hfc-line-total').textContent = data.custom[index].total;
+			row.querySelector('.hfc-line-gross').textContent = data.custom[index].gross;
+		});
 		data.lines.forEach(function (line) {
 			const row = document.getElementById('hfc-item-' + line.id);
 			if (!row) return;
@@ -369,6 +377,98 @@
 	const shipToggle = document.getElementById('hfc-ship-different');
 	shipToggle.addEventListener('change', function () {
 		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
+	});
+
+	const customPanel = document.getElementById('hfc-custom-panel');
+	const customError = document.getElementById('hfc-custom-error');
+	let customIndex = 0;
+
+	document.getElementById('hfc-custom-toggle').addEventListener('click', function () {
+		customPanel.hidden = !customPanel.hidden;
+		if (!customPanel.hidden) document.getElementById('hfc-custom-name').focus();
+	});
+	document.getElementById('hfc-custom-type').addEventListener('change', function (event) {
+		document.getElementById('hfc-custom-qty').hidden = event.target.value === 'fee';
+	});
+
+	document.getElementById('hfc-custom-add').addEventListener('click', function () {
+		const type = document.getElementById('hfc-custom-type').value;
+		const name = document.getElementById('hfc-custom-name').value.trim();
+		const amount = document.getElementById('hfc-custom-amount').value.trim();
+		const qty = type === 'fee' ? '1' : document.getElementById('hfc-custom-qty').value.trim();
+		const taxable = document.getElementById('hfc-custom-taxable').checked;
+		if (!name || !/^\d{1,8}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || !/^\d+$/.test(qty) || Number(qty) < 1 || Number(qty) > 10000) {
+			customError.textContent = 'Enter a name, a positive amount and a valid quantity.';
+			return;
+		}
+		customError.textContent = '';
+		const index = customIndex++;
+		const prefix = 'custom[' + index + ']';
+		const row = document.createElement('tr');
+		row.id = 'hfc-custom-' + index;
+		const nameCell = document.createElement('td');
+		const title = document.createElement('strong');
+		title.textContent = name;
+		nameCell.append(title, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
+		[['type', type], ['name', name], ['amount', amount]].forEach(function (pair) {
+			const hidden = document.createElement('input');
+			hidden.type = 'hidden';
+			hidden.name = prefix + '[' + pair[0] + ']';
+			hidden.value = pair[1];
+			nameCell.appendChild(hidden);
+		});
+		if (taxable) {
+			const hidden = document.createElement('input');
+			hidden.type = 'hidden';
+			hidden.name = prefix + '[taxable]';
+			hidden.value = '1';
+			nameCell.appendChild(hidden);
+		}
+		const price = document.createElement('td');
+		price.className = 'hfc-price';
+		price.textContent = amount;
+		const qtyCell = document.createElement('td');
+		if (type === 'fee') {
+			const hidden = document.createElement('input');
+			hidden.type = 'hidden';
+			hidden.name = prefix + '[qty]';
+			hidden.value = '1';
+			qtyCell.append('1', hidden);
+		} else {
+			const quantity = document.createElement('input');
+			quantity.type = 'number';
+			quantity.name = prefix + '[qty]';
+			quantity.min = '1';
+			quantity.max = '10000';
+			quantity.step = '1';
+			quantity.value = qty;
+			quantity.required = true;
+			quantity.setAttribute('aria-label', 'Quantity for ' + name);
+			qtyCell.appendChild(quantity);
+		}
+		const total = document.createElement('td');
+		total.className = 'hfc-line-total';
+		total.textContent = '—';
+		const gross = document.createElement('td');
+		gross.className = 'hfc-line-gross';
+		gross.textContent = '—';
+		const removeCell = document.createElement('td');
+		const remove = document.createElement('button');
+		remove.type = 'button';
+		remove.className = 'button';
+		remove.textContent = 'Remove';
+		remove.addEventListener('click', function () {
+			row.remove();
+			empty.hidden = items.querySelectorAll('input').length > 0;
+			schedulePreview();
+		});
+		removeCell.appendChild(remove);
+		row.append(nameCell, price, qtyCell, total, gross, removeCell);
+		items.appendChild(row);
+		empty.hidden = true;
+		document.getElementById('hfc-custom-name').value = '';
+		document.getElementById('hfc-custom-amount').value = '';
+		schedulePreview();
 	});
 
 	loadProducts();
