@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.47
+ * Version: 1.3.50
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -783,8 +783,9 @@ function hfc_fast_order_page() {
 		#hfc-actions{display:flex;flex-direction:column;gap:8px}
 		#hfc-actions .hfc-action-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 		#hfc-actions .hfc-action-row .button{margin:0}
+		#hfc-actions #hfc-view-order[aria-disabled=true]{color:#8c8f94;background:#f0f0f1;border-color:#c3c4c7;cursor:not-allowed;pointer-events:none}
 		.hfc-postcode-lookup{display:flex;align-items:center;gap:6px}
-		.hfc-postcode-lookup input{flex:1 1 auto;min-width:0;margin-bottom:0!important}
+		.hfc-postcode-lookup input{flex:1 1 auto;min-width:0;margin-bottom:0!important;background:#eaf4ff!important;border-color:#72aee6!important}
 		.hfc-postcode-lookup .button{flex:0 0 auto}
 		#hfc-postcode-results{max-height:180px;margin-bottom:3px;overflow-y:auto;border:1px solid #c3c4c7;border-top:0;background:#fff}
 		#hfc-postcode-results:empty{display:none}
@@ -884,8 +885,8 @@ function hfc_fast_order_page() {
 					<div id="hfc-message" role="status" aria-live="polite"></div>
 					<div id="hfc-actions">
 						<div class="hfc-action-row">
-							<a class="button button-primary" id="hfc-view-order" href="#" hidden>View Order in WC</a>
 							<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
+							<a class="button" id="hfc-view-order" aria-disabled="true">View Order in WC</a>
 						</div>
 						<div class="hfc-action-row">
 							<input type="submit" class="button button-primary" value="Create order and payment link">
@@ -981,7 +982,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.47', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.50', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
