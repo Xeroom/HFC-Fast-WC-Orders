@@ -154,7 +154,6 @@
 		const dashed = ['hfc-subtotal', 'hfc-shipping-sum', 'hfc-tax-total', 'hfc-grand'];
 		if (data.empty) {
 			Object.keys(ids).forEach(function (id) { setText(id, dashed.indexOf(id) !== -1 ? '—' : ''); });
-			setText('hfc-taxes', '');
 			setText('hfc-coupon-notices', '');
 			setText('hfc-ship-info', '');
 			return;
@@ -181,32 +180,25 @@
 		info.push('Shipping zone: ' + (data.zone || 'none matched'));
 		if (data.classes.length) info.push('Shipping class: ' + data.classes.join(', '));
 		setText('hfc-ship-info', info.join(' · '));
-		const taxes = document.getElementById('hfc-taxes');
-		taxes.replaceChildren();
-		data.taxes.forEach(function (tax) {
-			const line = document.createElement('div');
-			line.textContent = tax.label + ': ' + tax.amount;
-			taxes.appendChild(line);
-		});
 		const list = document.getElementById('hfc-rate-list');
 		const selected = form.querySelector('input[name="shipping_choice"]:checked');
 		const selectedValue = selected ? selected.value : '';
 		list.replaceChildren();
-		let found = selectedValue === '' || selectedValue === 'manual';
-		data.rates.forEach(function (rate) {
+		let found = selectedValue === 'none' || selectedValue === 'manual';
+		data.rates.forEach(function (rate, index) {
 			const label = document.createElement('label');
 			const radio = document.createElement('input');
 			radio.type = 'radio';
 			radio.name = 'shipping_choice';
 			radio.value = rate.id;
-			if (rate.id === selectedValue) {
+			if (rate.id === selectedValue || ( '' === selectedValue && 0 === index )) {
 				radio.checked = true;
 				found = true;
 			}
 			label.append(radio, ' ' + rate.label);
 			list.appendChild(label);
 		});
-		if (!found) form.querySelector('input[name="shipping_choice"][value=""]').checked = true;
+		if (!found) form.querySelector('input[name="shipping_choice"][value="none"]').checked = true;
 	}
 
 	function preview() {
@@ -452,9 +444,21 @@
 		const row = document.createElement('tr');
 		row.id = 'hfc-custom-' + index;
 		const nameCell = document.createElement('td');
+		const line = document.createElement('div');
+		line.className = 'hfc-custom-line';
+		const details = document.createElement('div');
 		const title = document.createElement('strong');
 		title.textContent = name;
-		nameCell.append(title, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
+		details.append(title, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
+		if (type === 'fee') {
+			const icon = document.createElement('span');
+			icon.className = 'hfc-custom-fee-icon';
+			icon.textContent = '£';
+			icon.setAttribute('aria-hidden', 'true');
+			line.appendChild(icon);
+		}
+		line.appendChild(details);
+		nameCell.appendChild(line);
 		[['type', type], ['name', name], ['amount', amount]].forEach(function (pair) {
 			const hidden = document.createElement('input');
 			hidden.type = 'hidden';
