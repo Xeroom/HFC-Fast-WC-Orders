@@ -11,6 +11,7 @@
 	let sequence = 0;
 	let previewTimer;
 	let previewSequence = 0;
+	let shippingChoiceTouched = false;
 
 	function post(action, body) {
 		body.set('action', action);
@@ -78,6 +79,17 @@
 		(product.attrs || []).forEach(function (attr) { detail(attr.label, attr.value); });
 		wrap.append(image, info);
 		name.appendChild(wrap);
+		const discountCell = document.createElement('td');
+		const discount = document.createElement('input');
+		discount.type = 'number';
+		discount.className = 'hfc-discount-input';
+		discount.name = 'item_discounts[' + product.id + ']';
+		discount.min = '0';
+		discount.max = '100';
+		discount.step = '0.01';
+		discount.value = '0';
+		discount.setAttribute('aria-label', 'Percentage discount for ' + (product.full || product.name));
+		discountCell.append(discount, ' %');
 		const price = document.createElement('td');
 		price.className = 'hfc-price';
 		price.textContent = product.price;
@@ -104,15 +116,16 @@
 		const removeCell = document.createElement('td');
 		const remove = document.createElement('button');
 		remove.type = 'button';
-		remove.className = 'button';
-		remove.textContent = 'Remove';
+		remove.className = 'button hfc-remove-line';
+		remove.textContent = '×';
+		remove.setAttribute('aria-label', 'Remove ' + (product.full || product.name));
 		remove.addEventListener('click', function () {
 			row.remove();
 			empty.hidden = items.querySelectorAll('input').length > 0;
 			schedulePreview(0);
 		});
 		removeCell.appendChild(remove);
-		row.append(name, price, qtyCell, total, vat, gross, removeCell);
+		row.append(name, discountCell, price, qtyCell, total, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		schedulePreview(0);
@@ -180,10 +193,9 @@
 		info.push('Shipping zone: ' + (data.zone || 'none matched'));
 		if (data.classes.length) info.push('Shipping class: ' + data.classes.join(', '));
 		setText('hfc-ship-info', info.join(' · '));
-		document.getElementById('hfc-shipping-choice-fallback').value = data.shippingChoice || '';
 		const list = document.getElementById('hfc-rate-list');
 		const selected = form.querySelector('input[name="shipping_choice"]:checked');
-		const selectedValue = selected ? selected.value : (data.shippingChoice || '');
+		const selectedValue = shippingChoiceTouched && selected ? selected.value : (data.shippingChoice || '');
 		list.replaceChildren();
 		let found = selectedValue === 'none' || selectedValue === 'manual';
 		data.rates.forEach(function (rate, index) {
@@ -199,7 +211,12 @@
 			label.append(radio, ' ' + rate.label);
 			list.appendChild(label);
 		});
-		if (!found) form.querySelector('input[name="shipping_choice"][value="none"]').checked = true;
+		if (!found) {
+			const firstRate = list.querySelector('input[name="shipping_choice"]');
+			const freeChoice = form.querySelector('input[name="shipping_choice"][value="none"]');
+			(firstRate || freeChoice).checked = true;
+		}
+		selectFallbackShippingChoice();
 	}
 
 	function selectFallbackShippingChoice() {
@@ -250,6 +267,7 @@
 	});
 	form.addEventListener('change', function (event) {
 		const target = event.target;
+		if (target.name === 'shipping_choice') shippingChoiceTouched = true;
 		if (target === search || target === customerSearch || ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'ship_first_name', 'ship_last_name'].indexOf(target.name) !== -1 || !target.name) return;
 		schedulePreview();
 	});
@@ -482,6 +500,19 @@
 			nameCell.appendChild(hidden);
 		}
 		const price = document.createElement('td');
+		const discountCell = document.createElement('td');
+		if (type !== 'fee') {
+			const discount = document.createElement('input');
+			discount.type = 'number';
+			discount.className = 'hfc-discount-input';
+			discount.name = prefix + '[discount]';
+			discount.min = '0';
+			discount.max = '100';
+			discount.step = '0.01';
+			discount.value = '0';
+			discount.setAttribute('aria-label', 'Percentage discount for ' + name);
+			discountCell.append(discount, ' %');
+		}
 		price.className = 'hfc-price';
 		price.textContent = amount;
 		const qtyCell = document.createElement('td');
@@ -515,15 +546,16 @@
 		const removeCell = document.createElement('td');
 		const remove = document.createElement('button');
 		remove.type = 'button';
-		remove.className = 'button';
-		remove.textContent = 'Remove';
+		remove.className = 'button hfc-remove-line';
+		remove.textContent = '×';
+		remove.setAttribute('aria-label', 'Remove ' + name);
 		remove.addEventListener('click', function () {
 			row.remove();
 			empty.hidden = items.querySelectorAll('input').length > 0;
 			schedulePreview(0);
 		});
 		removeCell.appendChild(remove);
-		row.append(nameCell, price, qtyCell, total, vat, gross, removeCell);
+		row.append(nameCell, discountCell, price, qtyCell, total, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		document.getElementById('hfc-custom-name').value = '';
