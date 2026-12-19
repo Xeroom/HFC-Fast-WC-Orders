@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.1.1
+ * Version: 1.2.0
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -34,12 +34,94 @@ function hfc_fast_order_product( $id ) {
 	return $product;
 }
 
+function hfc_fast_order_attr_value( $product, $parent, $keys ) {
+	$attributes = $product->get_attributes();
+	if ( $parent && $parent !== $product ) {
+		$attributes = array_merge( $parent->get_attributes(), array_filter( $attributes, 'strlen' ) );
+	}
+	foreach ( $attributes as $name => $value ) {
+		$slug = sanitize_title( str_replace( 'pa_', '', is_object( $value ) ? $value->get_name() : $name ) );
+		if ( ! in_array( $slug, $keys, true ) ) {
+			continue;
+		}
+		$taxonomy = is_object( $value ) ? $value->get_name() : $name;
+		if ( is_object( $value ) ) {
+			$value = implode( ', ', $value->is_taxonomy() ? wc_get_product_terms( $parent ? $parent->get_id() : $product->get_id(), $taxonomy, array( 'fields' => 'names' ) ) : $value->get_options() );
+		} elseif ( taxonomy_exists( $taxonomy ) ) {
+			$term  = get_term_by( 'slug', $value, $taxonomy );
+			$value = $term ? $term->name : $value;
+		}
+		if ( '' !== (string) $value ) {
+			return (string) $value;
+		}
+	}
+	return '';
+}
+
+function hfc_fast_order_short_name( $product ) {
+	$parent = $product->is_type( 'variation' ) ? wc_get_product( $product->get_parent_id() ) : $product;
+	$parent = $parent ? $parent : $product;
+	$brand  = '';
+	foreach ( array( 'product_brand', 'pa_brand', 'pa_brands' ) as $taxonomy ) {
+		if ( taxonomy_exists( $taxonomy ) ) {
+			$names = wp_get_post_terms( $parent->get_id(), $taxonomy, array( 'fields' => 'names' ) );
+			if ( $names && ! is_wp_error( $names ) ) {
+				$brand = $names[0];
+				break;
+			}
+		}
+	}
+	$parts = array(
+		$brand ? $brand : hfc_fast_order_attr_value( $product, $parent, array( 'brand', 'brands' ) ),
+		hfc_fast_order_attr_value( $product, $parent, array( 'fan-size', 'size' ) ),
+		hfc_fast_order_attr_value( $product, $parent, array( 'motor-finish' ) ),
+		hfc_fast_order_attr_value( $product, $parent, array( 'blade-colour', 'blade-color', 'blade-finish' ) ),
+	);
+	if ( preg_match( '/\bLED\b/i', $parent->get_name() . ' ' . $product->get_name() ) || hfc_fast_order_attr_value( $product, $parent, array( 'led' ) ) ) {
+		$parts[] = 'LED';
+	}
+	$parts = array_filter( $parts, 'strlen' );
+	$sku   = $product->get_sku();
+	$sku   = $sku ? $sku : '#' . $product->get_id();
+	return html_entity_decode( wp_strip_all_tags( $sku . ( $parts ? ' - ' . implode( ', ', $parts ) : ' - ' . $parent->get_name() ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
+}
+
 function hfc_fast_order_product_data( $product ) {
 	return array(
 		'id'    => $product->get_id(),
-		'label' => html_entity_decode( wp_strip_all_tags( $product->get_formatted_name() . ' — ' . wc_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, get_bloginfo( 'charset' ) ),
+		'name'  => hfc_fast_order_short_name( $product ),
+		'price' => html_entity_decode( wp_strip_all_tags( wc_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, get_bloginfo( 'charset' ) ),
 	);
 }
+
+add_action( 'wp_ajax_hfc_fast_order_customers', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
+		wp_send_json_error( 'Not allowed.', 403 );
+	}
+	check_ajax_referer( 'hfc_fast_order_products', 'nonce' );
+	$term = isset( $_GET['term'] ) && is_string( $_GET['term'] ) ? sanitize_text_field( wp_unslash( $_GET['term'] ) ) : '';
+	$out  = array();
+	if ( strlen( $term ) >= 2 ) {
+		$store = new WC_Customer_Data_Store();
+		foreach ( array_slice( $store->search_customers( $term, 10 ), 0, 10 ) as $id ) {
+			$c = new WC_Customer( $id );
+			$out[] = array(
+				'id'         => $id,
+				'label'      => trim( $c->get_first_name() . ' ' . $c->get_last_name() ) . ' (#' . $id . ' - ' . $c->get_email() . ')',
+				'first_name' => $c->get_billing_first_name() ? $c->get_billing_first_name() : $c->get_first_name(),
+				'last_name'  => $c->get_billing_last_name() ? $c->get_billing_last_name() : $c->get_last_name(),
+				'email'      => $c->get_billing_email() ? $c->get_billing_email() : $c->get_email(),
+				'phone'      => $c->get_billing_phone(),
+				'address_1'  => $c->get_billing_address_1(),
+				'city'       => $c->get_billing_city(),
+				'postcode'   => $c->get_billing_postcode(),
+				'country'    => $c->get_billing_country(),
+				'state'      => $c->get_billing_state(),
+			);
+		}
+	}
+	wp_send_json_success( $out );
+} );
 
 add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
@@ -85,40 +167,70 @@ function hfc_fast_order_page() {
 		echo '<p><a href="' . esc_url( $order->get_edit_order_url() ) . '">View order</a></p></div>';
 	}
 	?>
+	<style>
+		#hfc-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start;margin-top:15px}
+		#hfc-layout .hfc-box{background:#fff;border:1px solid #c3c4c7;padding:12px 16px}
+		#hfc-layout .hfc-box h2{margin:0 0 10px;font-size:14px}
+		#hfc-side input:not([type=radio]),#hfc-side select{width:100%;margin-bottom:6px}
+		#hfc-items-table{width:100%;border-collapse:collapse;margin-top:10px}
+		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:8px;border-bottom:1px solid #eee}
+		#hfc-items-table input{width:70px}
+		#hfc-results .button{display:block;margin-bottom:4px;text-align:left;height:auto;white-space:normal}
+		#hfc-totals{text-align:right;margin-top:12px}
+		@media(max-width:900px){#hfc-layout{grid-template-columns:1fr}}
+	</style>
 	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="hfc-fast-order-form">
 		<input type="hidden" name="action" value="hfc_fast_order_create">
+		<input type="hidden" name="customer_id" id="hfc-customer-id" value="0">
 		<?php wp_nonce_field( 'hfc_fast_order_create' ); ?>
-		<h2>Customer billing details</h2>
-		<table class="form-table" role="presentation">
-			<tr><th><label for="hfc-first">First name</label></th><td><input id="hfc-first" name="first_name" required></td></tr>
-			<tr><th><label for="hfc-last">Last name</label></th><td><input id="hfc-last" name="last_name" required></td></tr>
-			<tr><th><label for="hfc-email">Email</label></th><td><input id="hfc-email" name="email" type="email" required></td></tr>
-			<tr><th><label for="hfc-phone">Phone</label></th><td><input id="hfc-phone" name="phone" type="tel"></td></tr>
-			<tr><th><label for="hfc-address">Address</label></th><td><input id="hfc-address" name="address_1" class="regular-text"></td></tr>
-			<tr><th><label for="hfc-city">City</label></th><td><input id="hfc-city" name="city"></td></tr>
-			<tr><th><label for="hfc-postcode">Postcode</label></th><td><input id="hfc-postcode" name="postcode"></td></tr>
-			<tr><th><label for="hfc-country">Country</label></th><td><select id="hfc-country" name="country">
-				<option value="">Select a country</option>
-				<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
-					<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
-				<?php endforeach; ?>
-			</select></td></tr>
-			<tr><th><label for="hfc-state">State / county code</label></th><td><input id="hfc-state" name="state"></td></tr>
-		</table>
-		<h2>Products</h2>
-		<label for="hfc-search">Search by product name or SKU</label>
-		<p><input id="hfc-search" type="search" class="regular-text" autocomplete="off"></p>
-		<p id="hfc-search-status" aria-live="polite"></p>
-		<div id="hfc-results"></div>
-		<h3>Order items</h3>
-		<div id="hfc-items"><p id="hfc-empty">No products added.</p></div>
-		<p><label for="hfc-shipping">Shipping amount (excluding tax)</label> <input id="hfc-shipping" name="shipping" type="number" min="0" step="0.01" value="0"></p>
-		<p>The billing address is also used as the shipping address. Taxes are calculated by WooCommerce. Review the order before sharing the link.</p>
-		<?php submit_button( 'Create order and payment link' ); ?>
+		<div id="hfc-layout">
+			<div class="hfc-box">
+				<h2>Order details</h2>
+				<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off">
+				<p id="hfc-search-status" aria-live="polite"></p>
+				<div id="hfc-results"></div>
+				<table id="hfc-items-table">
+					<thead><tr><th>Item</th><th>Price</th><th>Qty</th><th></th></tr></thead>
+					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="4">No products added.</td></tr></tbody>
+				</table>
+				<div id="hfc-totals">
+					<p><label for="hfc-shipping">Shipping amount (excluding tax)</label> <input id="hfc-shipping" name="shipping" type="number" min="0" step="0.01" value="0"></p>
+					<p class="description">The billing address is also used as the shipping address. Taxes are calculated by WooCommerce. Review the order before sharing the link.</p>
+					<?php submit_button( 'Create order and payment link' ); ?>
+				</div>
+			</div>
+			<div class="hfc-box" id="hfc-side">
+				<h2>Find or create a customer</h2>
+				<p>
+					<label><input type="radio" name="customer_type" value="guest" checked> Guest</label>
+					&nbsp; <label><input type="radio" name="customer_type" value="existing"> Existing customer</label>
+				</p>
+				<div id="hfc-lookup" hidden>
+					<input id="hfc-customer-search" type="search" placeholder="Search name or email…" autocomplete="off">
+					<div id="hfc-customer-results"></div>
+					<p id="hfc-customer-selected"></p>
+				</div>
+				<h2>Billing details</h2>
+				<label for="hfc-first">First name</label><input id="hfc-first" name="first_name" required>
+				<label for="hfc-last">Last name</label><input id="hfc-last" name="last_name" required>
+				<label for="hfc-email">Email</label><input id="hfc-email" name="email" type="email" required>
+				<label for="hfc-phone">Phone</label><input id="hfc-phone" name="phone" type="tel">
+				<label for="hfc-address">Address</label><input id="hfc-address" name="address_1">
+				<label for="hfc-city">City</label><input id="hfc-city" name="city">
+				<label for="hfc-postcode">Postcode</label><input id="hfc-postcode" name="postcode">
+				<label for="hfc-country">Country</label><select id="hfc-country" name="country">
+					<option value="">Select a country</option>
+					<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
+						<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
+					<?php endforeach; ?>
+				</select>
+				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
+			</div>
+		</div>
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.1.1', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.2.0', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
@@ -138,6 +250,10 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 	$fields['state']   = strtoupper( $fields['state'] );
 	if ( ! $fields['first_name'] || ! $fields['last_name'] || ! is_email( $fields['email'] ) || ! isset( WC()->countries->get_countries()[ $fields['country'] ] ) ) {
 		wp_die( 'Please provide a name, valid email and country. Use your browser’s Back button to correct the order.' );
+	}
+	$customer_id = isset( $_POST['customer_id'] ) && is_string( $_POST['customer_id'] ) ? absint( $_POST['customer_id'] ) : 0;
+	if ( $customer_id && ! get_userdata( $customer_id ) ) {
+		wp_die( 'The selected customer does not exist.' );
 	}
 	$raw_items = isset( $_POST['items'] ) && is_array( $_POST['items'] ) ? wp_unslash( $_POST['items'] ) : array();
 	if ( ! $raw_items || count( $raw_items ) > 100 ) {
@@ -168,7 +284,7 @@ add_action( 'admin_post_hfc_fast_order_create', function () {
 	if ( ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $shipping ) ) {
 		wp_die( 'Invalid shipping amount.' );
 	}
-	$order = wc_create_order( array( 'created_via' => 'hfc-fast-orders' ) );
+	$order = wc_create_order( array( 'created_via' => 'hfc-fast-orders', 'customer_id' => $customer_id ) );
 	if ( is_wp_error( $order ) ) {
 		wp_die( esc_html( $order->get_error_message() ) );
 	}
