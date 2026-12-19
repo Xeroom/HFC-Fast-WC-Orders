@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.29
+ * Version: 1.3.32
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -297,7 +297,7 @@ function hfc_fast_order_parse( $strict ) {
 		'coupons'         => array_slice( array_keys( $coupons ), 0, 10 ),
 		'discount_type'   => $discount_type,
 		'discount'        => $discount,
-		'shipping_choice' => hfc_fast_order_text( 'shipping_choice' ),
+		'shipping_choice' => hfc_fast_order_text( 'shipping_choice' ) ? hfc_fast_order_text( 'shipping_choice' ) : hfc_fast_order_text( 'shipping_choice_fallback' ),
 		'shipping_manual' => hfc_fast_order_amount( 'shipping_manual' ),
 		'customer_note'   => hfc_fast_order_text( 'customer_note', true ),
 		'private_note'    => hfc_fast_order_text( 'private_note', true ),
@@ -593,15 +593,20 @@ function hfc_fast_order_page() {
 	}
 	?>
 	<style>
-		#hfc-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;margin-top:15px}
+		#hfc-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;margin-top:15px}
 		#hfc-layout .hfc-box{background:#fff;border:1px solid #c3c4c7;padding:12px 16px}
 		#hfc-layout .hfc-box h2{margin:0 0 10px;font-size:14px}
 		#hfc-layout> .hfc-box:first-child{display:contents}
-		#hfc-search-column,#hfc-order-column{background:#fff;border:1px solid #c3c4c7;padding:12px 16px;min-width:0}
+		#hfc-search-column,#hfc-order-column,#hfc-notes-column{background:#fff;border:1px solid #c3c4c7;padding:12px 16px;min-width:0}
 		#hfc-search-column{grid-column:1;grid-row:1}
+		#hfc-notes-column{grid-column:3;grid-row:1}
 		#hfc-order-column{grid-column:1/-1;grid-row:2}
 		#hfc-side{grid-column:2;grid-row:1}
-		#hfc-side input,#hfc-side select{width:100%;margin-bottom:6px}
+		#hfc-side input,#hfc-side select{box-sizing:border-box;width:100%;min-height:28px;margin-bottom:3px;padding:2px 6px}
+		#hfc-side label{font-size:12px;line-height:1.3}
+		#hfc-side h2{margin-bottom:6px}
+		#hfc-side p{margin:4px 0}
+		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
 		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:8px;border-bottom:1px solid #eee}
 		#hfc-items-table col:nth-child(2){width:85px}
@@ -622,8 +627,6 @@ function hfc_fast_order_page() {
 		#hfc-customer-results:empty{display:none;border:0;box-shadow:none}
 		#hfc-customer-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
 		#hfc-customer-results .button:hover,#hfc-customer-results .button:focus{background:#2271b1;color:#fff}
-		#hfc-bottom{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:24px;margin-top:16px}
-		#hfc-bottom textarea{width:100%;min-height:80px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table thead th{background:#f6f7f7}
 		#hfc-items-table th:nth-child(n+2),#hfc-items-table td:nth-child(n+2){text-align:right;white-space:nowrap}
 		#hfc-items-table tbody td:first-child{text-align:left;white-space:normal}
@@ -649,16 +652,25 @@ function hfc_fast_order_page() {
 		#hfc-rate-list{display:block}
 		#hfc-ship-info{margin-bottom:6px;color:#646970}
 		.hfc-notice{color:#b32d2e}
-		@media(max-width:900px){
-			#hfc-layout,#hfc-bottom{grid-template-columns:1fr}
+		@media(max-width:1100px){
+			#hfc-layout{grid-template-columns:1fr 1fr}
+			#hfc-search-column{grid-column:1;grid-row:1}
+			#hfc-side{grid-column:2;grid-row:1}
+			#hfc-notes-column{grid-column:1/-1;grid-row:2}
+			#hfc-order-column{grid-column:1/-1;grid-row:3}
+		}
+		@media(max-width:720px){
+			#hfc-layout{grid-template-columns:1fr}
 			#hfc-search-column{grid-column:1;grid-row:1}
 			#hfc-side{grid-column:1;grid-row:2}
-			#hfc-order-column{grid-column:1;grid-row:3}
+			#hfc-notes-column{grid-column:1;grid-row:3}
+			#hfc-order-column{grid-column:1;grid-row:4}
 		}
 	</style>
 	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="hfc-fast-order-form">
 		<input type="hidden" name="action" value="hfc_fast_order_create">
 		<input type="hidden" name="customer_id" id="hfc-customer-id" value="0">
+		<input type="hidden" name="shipping_choice_fallback" id="hfc-shipping-choice-fallback" value="">
 		<?php wp_nonce_field( 'hfc_fast_order_create' ); ?>
 		<div id="hfc-layout">
 			<div class="hfc-box">
@@ -677,6 +689,12 @@ function hfc_fast_order_page() {
 						<button type="button" class="button button-primary" id="hfc-custom-add">Add to order</button>
 						<span id="hfc-custom-error" class="hfc-notice"></span>
 					</div>
+					<div id="hfc-message" role="status" aria-live="polite"></div>
+					<p id="hfc-actions">
+						<a class="button button-primary" id="hfc-view-order" href="#" hidden>View order</a>
+						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
+						<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
+					</p>
 				</div>
 				<div id="hfc-order-column">
 				<table id="hfc-items-table">
@@ -704,16 +722,6 @@ function hfc_fast_order_page() {
 						<tr><th>VAT:</th><td id="hfc-tax-total">—</td></tr>
 						<tr class="hfc-grand"><th>Order total:</th><td id="hfc-grand">—</td></tr>
 					</table>
-				</div>
-				<div id="hfc-bottom">
-					<div>
-						<p><label for="hfc-customer-note"><strong>Order notes</strong> <span class="description">(saved on the order and shown to the customer)</span></label><br>
-						<textarea id="hfc-customer-note" name="customer_note" placeholder="Add a note"></textarea></p>
-					</div>
-					<div>
-						<p><label for="hfc-private-note"><strong>Private notes</strong> <span class="description">(internal only, never shown to the customer)</span></label><br>
-						<textarea id="hfc-private-note" name="private_note" placeholder="Add a note"></textarea></p>
-					</div>
 				</div>
 				<div>
 						<p class="description">The billing address is used for shipping unless a different shipping address is entered; the shipping address determines tax and shipping rates. Review the order before sharing the link.</p>
@@ -759,17 +767,18 @@ function hfc_fast_order_page() {
 					<label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state">
 				</div>
 			</div>
+			<div class="hfc-box" id="hfc-notes-column">
+				<h2>Order notes</h2>
+				<p><label for="hfc-customer-note"><strong>Customer note</strong> <span class="description">(shown to the customer)</span></label><br>
+				<textarea id="hfc-customer-note" name="customer_note" placeholder="Add a note"></textarea></p>
+				<p><label for="hfc-private-note"><strong>Private note</strong> <span class="description">(internal only)</span></label><br>
+				<textarea id="hfc-private-note" name="private_note" placeholder="Add a note"></textarea></p>
+			</div>
 		</div>
-		<div id="hfc-message" role="status" aria-live="polite"></div>
-		<p id="hfc-actions">
-			<a class="button button-primary" id="hfc-view-order" href="#" hidden>View order</a>
-			<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
-			<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
-		</p>
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.29', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.32', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

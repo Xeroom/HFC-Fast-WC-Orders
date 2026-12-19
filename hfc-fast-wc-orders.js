@@ -180,6 +180,7 @@
 		info.push('Shipping zone: ' + (data.zone || 'none matched'));
 		if (data.classes.length) info.push('Shipping class: ' + data.classes.join(', '));
 		setText('hfc-ship-info', info.join(' · '));
+		document.getElementById('hfc-shipping-choice-fallback').value = data.shippingChoice || '';
 		const list = document.getElementById('hfc-rate-list');
 		const selected = form.querySelector('input[name="shipping_choice"]:checked');
 		const selectedValue = selected ? selected.value : (data.shippingChoice || '');
@@ -199,6 +200,12 @@
 			list.appendChild(label);
 		});
 		if (!found) form.querySelector('input[name="shipping_choice"][value="none"]').checked = true;
+	}
+
+	function selectFallbackShippingChoice() {
+		const checked = form.querySelector('input[name="shipping_choice"]:checked');
+		const fallback = document.getElementById('hfc-shipping-choice-fallback');
+		if (checked) fallback.value = checked.value;
 	}
 
 	function preview() {
@@ -284,6 +291,7 @@
 			return;
 		}
 		const submit = form.querySelector('input[type="submit"]');
+		selectFallbackShippingChoice();
 		submit.disabled = true;
 		showMessage('info', 'Creating order…');
 		post('hfc_fast_order_create', new FormData(form))
