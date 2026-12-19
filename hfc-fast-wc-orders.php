@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.45
+ * Version: 1.3.47
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -780,10 +780,16 @@ function hfc_fast_order_page() {
 		#hfc-side input[type=checkbox]:checked{appearance:auto}
 		#hfc-customer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
 		#hfc-customer-heading button{flex:0 0 auto}
+		#hfc-actions{display:flex;flex-direction:column;gap:8px}
+		#hfc-actions .hfc-action-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+		#hfc-actions .hfc-action-row .button{margin:0}
 		.hfc-postcode-lookup{display:flex;align-items:center;gap:6px}
 		.hfc-postcode-lookup input{flex:1 1 auto;min-width:0;margin-bottom:0!important}
 		.hfc-postcode-lookup .button{flex:0 0 auto}
-		#hfc-postcode-results{margin-bottom:3px}
+		#hfc-postcode-results{max-height:180px;margin-bottom:3px;overflow-y:auto;border:1px solid #c3c4c7;border-top:0;background:#fff}
+		#hfc-postcode-results:empty{display:none}
+		#hfc-postcode-results .button{box-sizing:border-box;width:100%;margin:0;border:0;border-bottom:1px solid #dcdcde;border-radius:0;text-align:left;white-space:normal}
+		#hfc-postcode-results .button:hover,#hfc-postcode-results .button:focus{background:#2271b1;color:#fff}
 		#hfc-postcode-status:empty{display:none}
 		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
@@ -876,12 +882,16 @@ function hfc_fast_order_page() {
 						<span id="hfc-custom-error" class="hfc-notice"></span>
 					</div>
 					<div id="hfc-message" role="status" aria-live="polite"></div>
-					<p id="hfc-actions">
-						<input type="submit" class="button button-primary" value="Create order and payment link">
-						<a class="button button-primary" id="hfc-view-order" href="#" hidden>View Order in WC</a>
-						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
-						<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
-					</p>
+					<div id="hfc-actions">
+						<div class="hfc-action-row">
+							<a class="button button-primary" id="hfc-view-order" href="#" hidden>View Order in WC</a>
+							<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
+						</div>
+						<div class="hfc-action-row">
+							<input type="submit" class="button button-primary" value="Create order and payment link">
+							<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
+						</div>
+					</div>
 				</div>
 				<div id="hfc-order-column">
 				<table id="hfc-items-table">
@@ -934,7 +944,7 @@ function hfc_fast_order_page() {
 					<input id="hfc-postcode" name="postcode">
 					<button type="button" class="button button-small" id="hfc-postcode-find">Find Address</button>
 				</div>
-				<select id="hfc-postcode-results" hidden aria-label="Matching addresses"></select>
+				<div id="hfc-postcode-results" hidden role="listbox" aria-label="Matching addresses"></div>
 				<p id="hfc-postcode-status" class="description" aria-live="polite"></p>
 				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
 				<label for="hfc-country">Country</label><select id="hfc-country" name="country">
@@ -971,7 +981,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.45', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.47', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

@@ -446,6 +446,8 @@
 	const postcodeResults = document.getElementById('hfc-postcode-results');
 	const postcodeStatus = document.getElementById('hfc-postcode-status');
 	let postcodeAddresses = [];
+	let postcodeTimer;
+	let postcodeSequence = 0;
 
 	function lookupPostcode() {
 		const postcode = postcodeInput.value.trim();
@@ -455,6 +457,7 @@
 			postcodeInput.focus();
 			return;
 		}
+		const current = ++postcodeSequence;
 		const body = new FormData();
 		body.set('postcode', postcode);
 		postcodeButton.disabled = true;
@@ -462,48 +465,56 @@
 		postcodeResults.hidden = true;
 		post('hfc_ideal_postcode_lookup', body)
 			.then(function (response) {
+				if (current !== postcodeSequence) return;
 				if (!response.success) throw new Error(typeof response.data === 'string' ? response.data : 'Address lookup failed.');
 				postcodeAddresses = response.data;
 				postcodeResults.replaceChildren();
-				const prompt = document.createElement('option');
-				prompt.value = '';
-				prompt.textContent = 'Select an address…';
-				postcodeResults.appendChild(prompt);
-				postcodeAddresses.forEach(function (address, index) {
-					const option = document.createElement('option');
-					option.value = String(index);
-					option.textContent = address.label;
-					postcodeResults.appendChild(option);
+				postcodeAddresses.forEach(function (address) {
+					const button = document.createElement('button');
+					button.type = 'button';
+					button.className = 'button';
+					button.setAttribute('role', 'option');
+					button.textContent = address.label;
+					button.addEventListener('click', function () {
+						form.elements.address_1.value = address.address_1;
+						form.elements.address_2.value = address.address_2;
+						form.elements.city.value = address.city;
+						form.elements.state.value = address.county;
+						postcodeInput.value = address.postcode;
+						form.elements.country.value = 'GB';
+						postcodeResults.replaceChildren();
+						postcodeResults.hidden = true;
+						postcodeStatus.textContent = 'Address selected.';
+						schedulePreview();
+					});
+					postcodeResults.appendChild(button);
 				});
 				postcodeResults.hidden = false;
 				postcodeStatus.textContent = postcodeAddresses.length + (postcodeAddresses.length === 1 ? ' address found.' : ' addresses found.');
-				postcodeResults.focus();
 			})
 			.catch(function (error) {
+				if (current !== postcodeSequence) return;
 				postcodeAddresses = [];
 				postcodeResults.hidden = true;
 				postcodeStatus.textContent = error.message;
 			})
-			.then(function () { postcodeButton.disabled = false; });
+			.then(function () { if (current === postcodeSequence) postcodeButton.disabled = false; });
 	}
 
 	postcodeButton.addEventListener('click', lookupPostcode);
+	postcodeInput.addEventListener('input', function () {
+		clearTimeout(postcodeTimer);
+		postcodeSequence++;
+		postcodeResults.replaceChildren();
+		postcodeResults.hidden = true;
+		const postcode = postcodeInput.value.replace(/\s+/g, '').toUpperCase();
+		if (!/^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2})$/.test(postcode)) return;
+		postcodeTimer = setTimeout(lookupPostcode, 250);
+	});
 	postcodeInput.addEventListener('keydown', function (event) {
 		if (event.key !== 'Enter') return;
 		event.preventDefault();
 		lookupPostcode();
-	});
-	postcodeResults.addEventListener('change', function () {
-		const address = postcodeAddresses[Number(postcodeResults.value)];
-		if (!address) return;
-		form.elements.address_1.value = address.address_1;
-		form.elements.address_2.value = address.address_2;
-		form.elements.city.value = address.city;
-		form.elements.state.value = address.county;
-		postcodeInput.value = address.postcode;
-		form.elements.country.value = 'GB';
-		postcodeStatus.textContent = 'Address selected.';
-		schedulePreview();
 	});
 
 	const shipToggle = document.getElementById('hfc-ship-different');
