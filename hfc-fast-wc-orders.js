@@ -91,10 +91,13 @@
 		quantity.value = '1';
 		quantity.required = true;
 		quantity.setAttribute('aria-label', 'Quantity for ' + (product.full || product.name));
-		qtyCell.appendChild(quantity);
+		qtyCell.append('× ', quantity);
 		const total = document.createElement('td');
 		total.className = 'hfc-line-total';
 		total.textContent = '—';
+		const vat = document.createElement('td');
+		vat.className = 'hfc-line-tax';
+		vat.textContent = '—';
 		const gross = document.createElement('td');
 		gross.className = 'hfc-line-gross';
 		gross.textContent = '—';
@@ -109,7 +112,7 @@
 			schedulePreview();
 		});
 		removeCell.appendChild(remove);
-		row.append(name, price, qtyCell, total, gross, removeCell);
+		row.append(name, price, qtyCell, total, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		schedulePreview();
@@ -143,12 +146,15 @@
 	function renderPreview(data) {
 		const ids = {
 			'hfc-count': 'count', 'hfc-subtotal': 'subtotal', 'hfc-subtotal-inc': 'subtotalInc',
-			'hfc-fees': 'fees', 'hfc-fees-inc': 'feesInc', 'hfc-coupon': 'coupon', 'hfc-coupon-inc': 'couponInc',
-			'hfc-discount': 'discount', 'hfc-discount-inc': 'discountInc', 'hfc-shipping': 'shipping',
-			'hfc-shipping-inc': 'shippingInc', 'hfc-tax-total': 'taxTotal', 'hfc-grand-ex': 'totalEx', 'hfc-grand': 'total'
+			'hfc-fees': 'fees', 'hfc-coupon': 'coupon', 'hfc-coupon-tax': 'couponTax', 'hfc-coupon-inc': 'couponInc',
+			'hfc-discount': 'discount', 'hfc-discount-tax': 'discountTax', 'hfc-discount-inc': 'discountInc',
+			'hfc-discount-all': 'discountAll', 'hfc-shipping': 'shipping', 'hfc-shipping-tax': 'shippingTax',
+			'hfc-shipping-inc': 'shippingInc', 'hfc-shipping-sum': 'shipping', 'hfc-tax-total': 'taxTotal',
+			'hfc-grand-ex': 'totalEx', 'hfc-grand': 'total'
 		};
+		const dashed = ['hfc-count', 'hfc-subtotal', 'hfc-subtotal-inc', 'hfc-shipping-sum', 'hfc-tax-total', 'hfc-grand-ex', 'hfc-grand'];
 		if (data.empty) {
-			Object.keys(ids).forEach(function (id) { setText(id, id === 'hfc-count' || id.indexOf('total') !== -1 || id.indexOf('grand') !== -1 || id.indexOf('subtotal') !== -1 ? '—' : ''); });
+			Object.keys(ids).forEach(function (id) { setText(id, dashed.indexOf(id) !== -1 ? '—' : ''); });
 			setText('hfc-taxes', '');
 			setText('hfc-coupon-notices', '');
 			setText('hfc-ship-info', '');
@@ -160,6 +166,7 @@
 			if (!row) return;
 			row.querySelector('.hfc-price').textContent = data.custom[index].price;
 			row.querySelector('.hfc-line-total').textContent = data.custom[index].total;
+			row.querySelector('.hfc-line-tax').textContent = data.custom[index].tax;
 			row.querySelector('.hfc-line-gross').textContent = data.custom[index].gross;
 		});
 		data.lines.forEach(function (line) {
@@ -167,6 +174,7 @@
 			if (!row) return;
 			row.querySelector('.hfc-price').textContent = line.price;
 			row.querySelector('.hfc-line-total').textContent = line.total;
+			row.querySelector('.hfc-line-tax').textContent = line.tax;
 			row.querySelector('.hfc-line-gross').textContent = line.gross;
 		});
 		setText('hfc-coupon-notices', data.notices.join(' '));
@@ -437,7 +445,7 @@
 			hidden.type = 'hidden';
 			hidden.name = prefix + '[qty]';
 			hidden.value = '1';
-			qtyCell.append('1', hidden);
+			qtyCell.append('× 1', hidden);
 		} else {
 			const quantity = document.createElement('input');
 			quantity.type = 'number';
@@ -448,11 +456,14 @@
 			quantity.value = qty;
 			quantity.required = true;
 			quantity.setAttribute('aria-label', 'Quantity for ' + name);
-			qtyCell.appendChild(quantity);
+			qtyCell.append('× ', quantity);
 		}
 		const total = document.createElement('td');
 		total.className = 'hfc-line-total';
 		total.textContent = '—';
+		const vat = document.createElement('td');
+		vat.className = 'hfc-line-tax';
+		vat.textContent = '—';
 		const gross = document.createElement('td');
 		gross.className = 'hfc-line-gross';
 		gross.textContent = '—';
@@ -467,7 +478,7 @@
 			schedulePreview();
 		});
 		removeCell.appendChild(remove);
-		row.append(nameCell, price, qtyCell, total, gross, removeCell);
+		row.append(nameCell, price, qtyCell, total, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		document.getElementById('hfc-custom-name').value = '';
