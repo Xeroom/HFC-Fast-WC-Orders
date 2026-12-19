@@ -40,7 +40,7 @@
 		if (existing) {
 			const quantity = existing.querySelector('input[type="number"]');
 			quantity.value = Math.min(10000, Number(quantity.value || 0) + 1);
-			schedulePreview();
+			schedulePreview(0);
 			return;
 		}
 		const row = document.createElement('tr');
@@ -109,13 +109,13 @@
 		remove.addEventListener('click', function () {
 			row.remove();
 			empty.hidden = items.querySelectorAll('input').length > 0;
-			schedulePreview();
+			schedulePreview(0);
 		});
 		removeCell.appendChild(remove);
 		row.append(name, price, qtyCell, total, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
-		schedulePreview();
+		schedulePreview(0);
 	}
 
 	function loadProducts() {
@@ -145,14 +145,13 @@
 
 	function renderPreview(data) {
 		const ids = {
-			'hfc-count': 'count', 'hfc-subtotal': 'subtotal', 'hfc-subtotal-inc': 'subtotalInc',
-			'hfc-fees': 'fees', 'hfc-coupon': 'coupon', 'hfc-coupon-tax': 'couponTax', 'hfc-coupon-inc': 'couponInc',
+			'hfc-subtotal': 'subtotal', 'hfc-fees': 'fees', 'hfc-coupon': 'coupon', 'hfc-coupon-tax': 'couponTax', 'hfc-coupon-inc': 'couponInc',
 			'hfc-discount': 'discount', 'hfc-discount-tax': 'discountTax', 'hfc-discount-inc': 'discountInc',
 			'hfc-discount-all': 'discountAll', 'hfc-shipping': 'shipping', 'hfc-shipping-tax': 'shippingTax',
 			'hfc-shipping-inc': 'shippingInc', 'hfc-shipping-sum': 'shipping', 'hfc-tax-total': 'taxTotal',
-			'hfc-grand-ex': 'totalEx', 'hfc-grand': 'total'
+			'hfc-grand': 'total'
 		};
-		const dashed = ['hfc-count', 'hfc-subtotal', 'hfc-subtotal-inc', 'hfc-shipping-sum', 'hfc-tax-total', 'hfc-grand-ex', 'hfc-grand'];
+		const dashed = ['hfc-subtotal', 'hfc-shipping-sum', 'hfc-tax-total', 'hfc-grand'];
 		if (data.empty) {
 			Object.keys(ids).forEach(function (id) { setText(id, dashed.indexOf(id) !== -1 ? '—' : ''); });
 			setText('hfc-taxes', '');
@@ -232,10 +231,10 @@
 			});
 	}
 
-	function schedulePreview() {
+	function schedulePreview(delay) {
 		clearTimeout(previewTimer);
 		previewSequence++;
-		previewTimer = setTimeout(preview, 500);
+		previewTimer = setTimeout(preview, typeof delay === 'number' ? delay : 250);
 	}
 
 	search.addEventListener('input', function () {
@@ -336,6 +335,8 @@
 	const customerId = document.getElementById('hfc-customer-id');
 	const customerSelected = document.getElementById('hfc-customer-selected');
 	const fields = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'city', 'postcode', 'country', 'state'];
+	let customerTimer;
+	let customerSequence = 0;
 
 	function loadCustomer(customer) {
 		customerId.value = String(customer.id);
@@ -343,43 +344,75 @@
 			const input = form.elements[name];
 			if (input && customer[name]) input.value = customer[name];
 		});
+		customerSearch.value = customer.label;
 		customerSelected.textContent = 'Customer: ' + customer.label;
+		customerResults.replaceChildren();
 		schedulePreview();
 	}
 
-	customerSearch.addEventListener('keydown', function (event) {
-		if (event.key !== 'Enter') return;
-		event.preventDefault();
+	function searchCustomers() {
+		const current = ++customerSequence;
 		const term = customerSearch.value.trim();
-		if (term.length < 2) return;
+		if (term.length < 2) {
+			customerResults.replaceChildren();
+			return;
+		}
 		customerResults.textContent = 'Searching…';
 		get('hfc_fast_order_customers', term)
 			.then(function (response) {
+				if (current !== customerSequence) return;
 				if (!response.success) throw new Error('Search failed');
 				customerResults.replaceChildren();
 				if (!response.data.length) {
 					customerResults.textContent = 'No customers found.';
 					return;
 				}
-				loadCustomer(response.data[0]);
-				response.data.slice(1).forEach(function (customer) {
+				response.data.forEach(function (customer) {
 					const button = document.createElement('button');
 					button.type = 'button';
 					button.className = 'button';
+					button.setAttribute('role', 'option');
 					button.textContent = customer.label;
 					button.addEventListener('click', function () {
 						loadCustomer(customer);
-						customerResults.replaceChildren();
 					});
 					customerResults.appendChild(button);
 				});
 			})
 			.catch(function () {
-				customerResults.textContent = 'Unable to search customers.';
+				if (current === customerSequence) customerResults.textContent = 'Unable to search customers.';
 			});
+	}
+
+	customerSearch.addEventListener('input', function () {
+		clearTimeout(customerTimer);
+		customerSequence++;
+		customerTimer = setTimeout(searchCustomers, 150);
+	});
+
+	customerSearch.addEventListener('keydown', function (event) {
+		if (event.key === 'Escape') {
+			clearTimeout(customerTimer);
+			customerSequence++;
+			customerResults.replaceChildren();
+		} else if (event.key === 'ArrowDown') {
+			const first = customerResults.querySelector('button');
+			if (first) {
+				event.preventDefault();
+				first.focus();
+			}
+		} else if (event.key === 'Enter') {
+			const first = customerResults.querySelector('button');
+			if (first) {
+				event.preventDefault();
+				first.click();
+			}
+		}
 	});
 
 	document.getElementById('hfc-customer-clear').addEventListener('click', function () {
+		clearTimeout(customerTimer);
+		customerSequence++;
 		customerId.value = '0';
 		customerSelected.textContent = 'Guest customer';
 		customerResults.replaceChildren();
@@ -475,7 +508,7 @@
 		remove.addEventListener('click', function () {
 			row.remove();
 			empty.hidden = items.querySelectorAll('input').length > 0;
-			schedulePreview();
+			schedulePreview(0);
 		});
 		removeCell.appendChild(remove);
 		row.append(nameCell, price, qtyCell, total, vat, gross, removeCell);
@@ -483,7 +516,7 @@
 		empty.hidden = true;
 		document.getElementById('hfc-custom-name').value = '';
 		document.getElementById('hfc-custom-amount').value = '';
-		schedulePreview();
+		schedulePreview(0);
 	});
 
 	loadProducts();
