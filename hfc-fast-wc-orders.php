@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.4
+ * Version: 1.3.5
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -86,13 +86,35 @@ function hfc_fast_order_short_name( $product ) {
 	return html_entity_decode( wp_strip_all_tags( $sku . ( $parts ? ' - ' . implode( ', ', $parts ) : ' - ' . $parent->get_name() ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
 }
 
-function hfc_fast_order_product_data( $product ) {
+function hfc_fast_order_details( $product ) {
+	$attrs = array();
+	foreach ( $product->get_attributes() as $name => $value ) {
+		if ( is_object( $value ) || '' === (string) $value ) {
+			continue;
+		}
+		if ( taxonomy_exists( $name ) ) {
+			$term  = get_term_by( 'slug', $value, $name );
+			$value = $term ? $term->name : $value;
+		}
+		$attrs[] = array( 'label' => wc_attribute_label( $name ), 'value' => html_entity_decode( wp_strip_all_tags( $value ), ENT_QUOTES, get_bloginfo( 'charset' ) ) );
+	}
+	$edit_id = $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id();
 	return array(
+		'image'        => wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) ? wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) : wc_placeholder_img_src( 'thumbnail' ),
+		'edit'         => get_edit_post_link( $edit_id, 'raw' ),
+		'sku'          => $product->get_sku(),
+		'variation_id' => $product->is_type( 'variation' ) ? $product->get_id() : 0,
+		'attrs'        => $attrs,
+	);
+}
+
+function hfc_fast_order_product_data( $product ) {
+	return array_merge( hfc_fast_order_details( $product ), array(
 		'id'    => $product->get_id(),
 		'name'  => hfc_fast_order_short_name( $product ),
 		'full'  => html_entity_decode( wp_strip_all_tags( $product->get_name() ), ENT_QUOTES, get_bloginfo( 'charset' ) ),
 		'price' => html_entity_decode( wp_strip_all_tags( wc_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, get_bloginfo( 'charset' ) ),
-	);
+	) );
 }
 
 add_action( 'wp_ajax_hfc_fast_order_customers', function () {
@@ -551,7 +573,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.4', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.5', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

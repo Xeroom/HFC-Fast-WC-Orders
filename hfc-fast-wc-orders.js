@@ -46,7 +46,38 @@
 		const row = document.createElement('tr');
 		row.id = 'hfc-item-' + product.id;
 		const name = document.createElement('td');
-		name.textContent = product.full || product.name;
+		name.className = 'hfc-item-name';
+		const wrap = document.createElement('div');
+		wrap.style.display = 'flex';
+		wrap.style.gap = '12px';
+		const image = document.createElement('img');
+		image.src = product.image;
+		image.alt = '';
+		image.width = 48;
+		image.height = 48;
+		image.style.objectFit = 'contain';
+		const info = document.createElement('div');
+		const title = document.createElement(product.edit ? 'a' : 'strong');
+		title.textContent = product.full || product.name;
+		if (product.edit) {
+			title.href = product.edit;
+			title.target = '_blank';
+			title.rel = 'noopener';
+		}
+		info.appendChild(title);
+		const detail = function (label, value) {
+			const line = document.createElement('div');
+			line.style.color = '#646970';
+			const strong = document.createElement('strong');
+			strong.textContent = label + ': ';
+			line.append(strong, value);
+			info.appendChild(line);
+		};
+		if (product.sku) detail('SKU', product.sku);
+		if (product.variation_id) detail('Variation ID', String(product.variation_id));
+		(product.attrs || []).forEach(function (attr) { detail(attr.label, attr.value); });
+		wrap.append(image, info);
+		name.appendChild(wrap);
 		const price = document.createElement('td');
 		price.className = 'hfc-price';
 		price.textContent = product.price;
