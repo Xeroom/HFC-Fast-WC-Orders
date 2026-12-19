@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.8
+ * Version: 1.3.9
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -83,7 +83,7 @@ function hfc_fast_order_short_name( $product ) {
 	$parts = array_filter( $parts, 'strlen' );
 	$sku   = $product->get_sku();
 	$sku   = $sku ? $sku : '#' . $product->get_id();
-	return html_entity_decode( wp_strip_all_tags( $sku . ( $parts ? ' - ' . implode( ', ', $parts ) : ' - ' . $parent->get_name() ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
+	return html_entity_decode( wp_strip_all_tags( $sku . ( count( $parts ) > 1 ? ' - ' . implode( ', ', $parts ) : ' - ' . $product->get_name() ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
 }
 
 function hfc_fast_order_details( $product ) {
@@ -654,7 +654,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.8', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.9', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
