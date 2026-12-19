@@ -46,7 +46,7 @@
 		const row = document.createElement('tr');
 		row.id = 'hfc-item-' + product.id;
 		const name = document.createElement('td');
-		name.textContent = product.name;
+		name.textContent = product.full || product.name;
 		const price = document.createElement('td');
 		price.className = 'hfc-price';
 		price.textContent = product.price;
@@ -59,7 +59,7 @@
 		quantity.step = '1';
 		quantity.value = '1';
 		quantity.required = true;
-		quantity.setAttribute('aria-label', 'Quantity for ' + product.name);
+		quantity.setAttribute('aria-label', 'Quantity for ' + (product.full || product.name));
 		qtyCell.appendChild(quantity);
 		const total = document.createElement('td');
 		total.className = 'hfc-line-total';
