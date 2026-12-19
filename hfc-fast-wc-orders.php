@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.3
+ * Version: 1.3.4
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -186,6 +186,20 @@ function hfc_fast_order_parse( $strict ) {
 	if ( ! isset( $countries[ $fields['country'] ] ) ) {
 		$fields['country'] = WC()->countries->get_base_country();
 	}
+	$ship = array_diff_key( $fields, array_flip( array( 'email', 'phone' ) ) );
+	if ( '1' === hfc_fast_order_text( 'ship_different' ) ) {
+		foreach ( array_keys( $ship ) as $key ) {
+			$ship[ $key ] = hfc_fast_order_text( 'ship_' . $key );
+		}
+		$ship['country'] = strtoupper( $ship['country'] );
+		$ship['state']   = strtoupper( $ship['state'] );
+		if ( $strict && ( ! $ship['first_name'] || ! $ship['last_name'] || ! isset( $countries[ $ship['country'] ] ) ) ) {
+			throw new Exception( 'Please provide a shipping name and country. Use your browser’s Back button to correct the order.' );
+		}
+		if ( ! isset( $countries[ $ship['country'] ] ) ) {
+			$ship['country'] = $fields['country'];
+		}
+	}
 	$customer_id = absint( hfc_fast_order_text( 'customer_id' ) );
 	if ( $customer_id && ! get_userdata( $customer_id ) ) {
 		throw new Exception( 'The selected customer does not exist.' );
@@ -226,6 +240,7 @@ function hfc_fast_order_parse( $strict ) {
 	}
 	return array(
 		'fields'          => $fields,
+		'ship'            => $ship,
 		'customer_id'     => $customer_id,
 		'items'           => $items,
 		'coupons'         => array_slice( array_keys( $coupons ), 0, 10 ),
@@ -255,8 +270,9 @@ function hfc_fast_order_rates( $data ) {
 	try {
 		$cart->empty_cart( false );
 		$f = $data['fields'];
-		$customer->set_shipping_location( $f['country'], $f['state'], $f['postcode'], $f['city'] );
-		$customer->set_shipping_address_1( $f['address_1'] );
+		$s = $data['ship'];
+		$customer->set_shipping_location( $s['country'], $s['state'], $s['postcode'], $s['city'] );
+		$customer->set_shipping_address_1( $s['address_1'] );
 		$customer->set_billing_location( $f['country'], $f['state'], $f['postcode'], $f['city'] );
 		foreach ( $data['items'] as $item ) {
 			$product = $item[0];
@@ -295,7 +311,7 @@ function hfc_fast_order_rates( $data ) {
 function hfc_fast_order_build( $order, $data, $rates, &$notices ) {
 	$f = $data['fields'];
 	$order->set_address( $f, 'billing' );
-	$order->set_address( array_diff_key( $f, array_flip( array( 'email', 'phone' ) ) ), 'shipping' );
+	$order->set_address( $data['ship'], 'shipping' );
 	$order->set_customer_note( $data['customer_note'] );
 	foreach ( $data['items'] as $item ) {
 		if ( ! $order->add_product( $item[0], $item[1] ) ) {
@@ -488,7 +504,7 @@ function hfc_fast_order_page() {
 							<tr><th>Taxes</th><td id="hfc-taxes">—</td></tr>
 							<tr class="hfc-grand"><th>Order total</th><td id="hfc-grand">—</td></tr>
 						</table>
-						<p class="description">The billing address is also used as the shipping address and for tax and shipping rates. Review the order before sharing the link.</p>
+						<p class="description">The billing address is used for shipping unless a different shipping address is entered; the shipping address determines tax and shipping rates. Review the order before sharing the link.</p>
 						<?php submit_button( 'Create order and payment link' ); ?>
 					</div>
 				</div>
@@ -515,12 +531,27 @@ function hfc_fast_order_page() {
 					<?php endforeach; ?>
 				</select>
 				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
+				<p><label><input type="checkbox" id="hfc-ship-different" name="ship_different" value="1" style="width:auto"> Ship to a different address?</label></p>
+				<div id="hfc-ship-fields" hidden>
+					<h2>Shipping address</h2>
+					<label for="hfc-ship-first">First name</label><input id="hfc-ship-first" name="ship_first_name">
+					<label for="hfc-ship-last">Last name</label><input id="hfc-ship-last" name="ship_last_name">
+					<label for="hfc-ship-address">Address</label><input id="hfc-ship-address" name="ship_address_1">
+					<label for="hfc-ship-city">City</label><input id="hfc-ship-city" name="ship_city">
+					<label for="hfc-ship-postcode">Postcode</label><input id="hfc-ship-postcode" name="ship_postcode">
+					<label for="hfc-ship-country">Country</label><select id="hfc-ship-country" name="ship_country">
+						<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
+							<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
+						<?php endforeach; ?>
+					</select>
+					<label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state">
+				</div>
 			</div>
 		</div>
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.3', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.4', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

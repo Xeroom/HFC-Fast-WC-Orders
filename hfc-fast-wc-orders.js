@@ -189,7 +189,7 @@
 		timer = setTimeout(loadProducts, 250);
 	});
 
-	const ignored = ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'address_1'];
+	const ignored = ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'address_1', 'ship_first_name', 'ship_last_name', 'ship_address_1'];
 	form.addEventListener('input', function (event) {
 		const target = event.target;
 		if (target === search || target === customerSearch || ignored.indexOf(target.name) !== -1 || !target.name) return;
@@ -197,7 +197,7 @@
 	});
 	form.addEventListener('change', function (event) {
 		const target = event.target;
-		if (target === search || target === customerSearch || ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone'].indexOf(target.name) !== -1 || !target.name) return;
+		if (target === search || target === customerSearch || ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'ship_first_name', 'ship_last_name'].indexOf(target.name) !== -1 || !target.name) return;
 		schedulePreview();
 	});
 
@@ -264,6 +264,11 @@
 		customerSelected.textContent = 'Guest customer';
 		customerResults.replaceChildren();
 		customerSearch.value = '';
+	});
+
+	const shipToggle = document.getElementById('hfc-ship-different');
+	shipToggle.addEventListener('change', function () {
+		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
 	});
 
 	loadProducts();
