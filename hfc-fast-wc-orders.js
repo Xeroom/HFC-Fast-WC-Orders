@@ -95,6 +95,9 @@
 		const total = document.createElement('td');
 		total.className = 'hfc-line-total';
 		total.textContent = '—';
+		const gross = document.createElement('td');
+		gross.className = 'hfc-line-gross';
+		gross.textContent = '—';
 		const removeCell = document.createElement('td');
 		const remove = document.createElement('button');
 		remove.type = 'button';
@@ -106,7 +109,7 @@
 			schedulePreview();
 		});
 		removeCell.appendChild(remove);
-		row.append(name, price, qtyCell, total, removeCell);
+		row.append(name, price, qtyCell, total, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		schedulePreview();
@@ -151,6 +154,7 @@
 			if (!row) return;
 			row.querySelector('.hfc-price').textContent = line.price;
 			row.querySelector('.hfc-line-total').textContent = line.total;
+			row.querySelector('.hfc-line-gross').textContent = line.gross;
 		});
 		setText('hfc-subtotal', data.subtotal);
 		setText('hfc-discount-total', data.discount ? 'Discounts: −' + data.discount : '');

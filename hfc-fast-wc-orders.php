@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.6
+ * Version: 1.3.7
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -411,6 +411,7 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 				'id'    => (int) ( $line->get_variation_id() ? $line->get_variation_id() : $line->get_product_id() ),
 				'price' => hfc_fast_order_money( (float) $line->get_subtotal() / $qty ),
 				'total' => hfc_fast_order_money( $line->get_subtotal() ),
+				'gross' => hfc_fast_order_money( (float) $line->get_subtotal() + (float) $line->get_subtotal_tax() ),
 			);
 		}
 		$taxes = array();
@@ -498,8 +499,8 @@ function hfc_fast_order_page() {
 				<p id="hfc-search-status" aria-live="polite"></p>
 				<div id="hfc-results"></div>
 				<table id="hfc-items-table">
-					<thead><tr><th>Item</th><th>Price (ex tax)</th><th>Qty</th><th>Total</th><th></th></tr></thead>
-					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="5">No products added.</td></tr></tbody>
+					<thead><tr><th>Item</th><th>Price (ex tax)</th><th>Qty</th><th>Total (ex tax)</th><th>Total (inc tax)</th><th></th></tr></thead>
+					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="6">No products added.</td></tr></tbody>
 				</table>
 				<div id="hfc-bottom">
 					<div>
@@ -579,7 +580,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.6', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.7', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
