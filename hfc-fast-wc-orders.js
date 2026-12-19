@@ -182,7 +182,7 @@
 		setText('hfc-ship-info', info.join(' · '));
 		const list = document.getElementById('hfc-rate-list');
 		const selected = form.querySelector('input[name="shipping_choice"]:checked');
-		const selectedValue = selected ? selected.value : '';
+		const selectedValue = selected ? selected.value : (data.shippingChoice || '');
 		list.replaceChildren();
 		let found = selectedValue === 'none' || selectedValue === 'manual';
 		data.rates.forEach(function (rate, index) {

@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.24
+ * Version: 1.3.27
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -337,7 +337,8 @@ function hfc_fast_order_rates( $data ) {
 			$cart->apply_coupon( $code );
 		}
 		$cart->calculate_totals();
-		foreach ( WC()->shipping()->get_packages() as $package ) {
+		$chosen_methods = WC()->session ? WC()->session->get( 'chosen_shipping_methods', array() ) : array();
+		foreach ( WC()->shipping()->get_packages() as $package_index => $package ) {
 			foreach ( isset( $package['rates'] ) ? $package['rates'] : array() as $rate ) {
 				$rates[ $rate->get_id() ] = array(
 					'id'          => $rate->get_id(),
@@ -345,6 +346,7 @@ function hfc_fast_order_rates( $data ) {
 					'cost'        => (float) $rate->get_cost(),
 					'method_id'   => $rate->get_method_id(),
 					'instance_id' => $rate->get_instance_id(),
+					'selected'    => isset( $chosen_methods[ $package_index ] ) && $chosen_methods[ $package_index ] === $rate->get_id(),
 				);
 			}
 		}
@@ -357,6 +359,15 @@ function hfc_fast_order_rates( $data ) {
 		wc_clear_notices();
 	}
 	return $rates;
+}
+
+function hfc_fast_order_default_rate( $rates ) {
+	foreach ( $rates as $rate_id => $rate ) {
+		if ( ! empty( $rate['selected'] ) ) {
+			return $rate_id;
+		}
+	}
+	return $rates ? array_key_first( $rates ) : '';
 }
 
 function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true ) {
@@ -410,29 +421,29 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 	}
 	$choice = $data['shipping_choice'];
 	if ( '' === $choice && $rates ) {
-		$choice = array_key_first( $rates );
+		$choice = hfc_fast_order_default_rate( $rates );
 	}
+	$shipping_item = new WC_Order_Item_Shipping();
 	if ( 'manual' === $choice ) {
-		if ( $data['shipping_manual'] > 0 ) {
-			$shipping_item = new WC_Order_Item_Shipping();
-			$shipping_item->set_method_title( 'Shipping' );
-			$shipping_item->set_method_id( 'hfc_manual_shipping' );
-			$shipping_item->set_total( wc_format_decimal( $data['shipping_manual'] ) );
-			$order->add_item( $shipping_item );
-		}
+		$shipping_item->set_method_title( 'Shipping' );
+		$shipping_item->set_method_id( 'hfc_manual_shipping' );
+		$shipping_item->set_total( wc_format_decimal( $data['shipping_manual'] ) );
 	} elseif ( ! in_array( $choice, array( '', 'none' ), true ) ) {
 		if ( ! isset( $rates[ $choice ] ) ) {
 			$notices[] = 'The selected shipping method is no longer available.';
 		} else {
-			$rate          = $rates[ $choice ];
-			$shipping_item = new WC_Order_Item_Shipping();
+			$rate = $rates[ $choice ];
 			$shipping_item->set_method_title( $rate['label'] );
 			$shipping_item->set_method_id( $rate['method_id'] );
 			$shipping_item->set_instance_id( $rate['instance_id'] );
 			$shipping_item->set_total( wc_format_decimal( $rate['cost'] ) );
-			$order->add_item( $shipping_item );
 		}
+	} else {
+		$shipping_item->set_method_title( 'Shipping' );
+		$shipping_item->set_method_id( 'hfc_free_shipping' );
+		$shipping_item->set_total( '0' );
 	}
+	$order->add_item( $shipping_item );
 	$order->calculate_totals();
 	if ( $persist ) {
 		$order->save();
@@ -544,6 +555,7 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 			'totalEx'     => hfc_fast_order_money( (float) $order->get_total() - (float) $order->get_total_tax() ),
 			'total'       => hfc_fast_order_money( $order->get_total() ),
 			'rates'       => $rate_list,
+			'shippingChoice' => '' === $data['shipping_choice'] ? hfc_fast_order_default_rate( $rates ) : $data['shipping_choice'],
 			'zone'        => $zone ? $zone->get_zone_name() : '',
 			'classes'     => array_values( $classes ),
 			'notices'     => $notices,
@@ -622,10 +634,11 @@ function hfc_fast_order_page() {
 		#hfc-summary td{text-align:right;font-weight:700;padding:5px 0;min-width:110px}
 		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{padding-top:12px;font-weight:700}
 		#hfc-items-table tfoot #hfc-rates{text-align:left;white-space:normal}
-		#hfc-items-table tfoot .hfc-item-spacer{border-bottom:0}
-		#hfc-items-table #hfc-rates label{display:flex;align-items:center;gap:6px;min-height:28px;width:auto;margin:2px 0;text-align:left}
+		#hfc-items-table #hfc-rates label{display:flex;align-items:center;gap:8px;min-height:32px;width:100%;margin:4px 0;text-align:left;box-sizing:border-box}
+		#hfc-items-table #hfc-rates .hfc-manual-shipping{flex-wrap:wrap}
+		#hfc-items-table #hfc-rates .hfc-manual-shipping span{flex:1}
 		#hfc-items-table #hfc-rates input[type=radio]{flex:0 0 auto;width:16px;min-width:16px;margin:0}
-		#hfc-items-table #hfc-rates input[type=number]{flex:0 1 110px;width:110px;margin-left:4px}
+		#hfc-items-table #hfc-rates input[type=number]{flex:0 0 110px;width:110px;margin-left:24px}
 		#hfc-rate-list{display:block}
 		#hfc-ship-info{margin-bottom:6px;color:#646970}
 		.hfc-notice{color:#b32d2e}
@@ -639,7 +652,9 @@ function hfc_fast_order_page() {
 			<div class="hfc-box">
 				<h2>Order details</h2>
 				<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off">
-				<p><button type="button" class="button button-primary" id="hfc-custom-toggle">Add custom product or fee</button></p>
+				<p id="hfc-search-status" aria-live="polite"></p>
+				<div id="hfc-results"></div>
+				<p><button type="button" class="button button-small" id="hfc-custom-toggle">Add custom product or fee</button></p>
 				<div id="hfc-custom-panel" hidden style="background:#f6f7f7;border:1px solid #c3c4c7;padding:10px;margin-bottom:10px">
 					<select id="hfc-custom-type" aria-label="Type"><option value="product">Custom product</option><option value="fee">Fee</option></select>
 					<input id="hfc-custom-name" type="text" placeholder="Name / description" aria-label="Name">
@@ -649,8 +664,6 @@ function hfc_fast_order_page() {
 					<button type="button" class="button button-primary" id="hfc-custom-add">Add to order</button>
 					<span id="hfc-custom-error" class="hfc-notice"></span>
 				</div>
-				<p id="hfc-search-status" aria-live="polite"></p>
-				<div id="hfc-results"></div>
 				<table id="hfc-items-table">
 					<colgroup><col><col><col><col><col><col><col></colgroup>
 					<thead><tr><th>Item</th><th>Price</th><th>Qty</th><th>Total</th><th>VAT</th><th>Total inc</th><th></th></tr></thead>
@@ -658,11 +671,12 @@ function hfc_fast_order_page() {
 					<tfoot>
 						<tr><th colspan="3"><label for="hfc-coupons">Coupons</label> <input id="hfc-coupons" type="text" name="coupons" placeholder="Code(s), comma separated"><div id="hfc-coupon-notices" class="hfc-notice" aria-live="polite"></div></th><td id="hfc-coupon"></td><td id="hfc-coupon-tax"></td><td id="hfc-coupon-inc"></td><td></td></tr>
 						<tr><th colspan="3"><div id="hfc-discount-controls"><span>Discount</span><label><input type="radio" name="discount_type" value="fixed" checked> Amount</label><label><input type="radio" name="discount_type" value="percent"> %</label><input type="number" name="discount_amount" min="0" step="0.01" value="" aria-label="Discount amount"></div></th><td id="hfc-discount"></td><td id="hfc-discount-tax"></td><td id="hfc-discount-inc"></td><td></td></tr>
-						<tr><td class="hfc-item-spacer"></td><th colspan="2" id="hfc-rates">
+						<tr><th colspan="3" id="hfc-rates">
+							<strong>Shipping options</strong>
 							<div id="hfc-ship-info"></div>
 							<label><input type="radio" name="shipping_choice" value="none"> No shipping charge</label>
 							<span id="hfc-rate-list"></span>
-							<label><input type="radio" name="shipping_choice" value="manual"> Custom amount (ex tax) <input type="number" name="shipping_manual" min="0" step="0.01" value=""></label>
+							<label class="hfc-manual-shipping"><input type="radio" name="shipping_choice" value="manual"><span>Custom amount (ex tax)</span><input type="number" name="shipping_manual" min="0" step="0.01" value=""></label>
 						</th><td id="hfc-shipping"></td><td id="hfc-shipping-tax"></td><td id="hfc-shipping-inc"></td><td></td></tr>
 					</tfoot>
 				</table>
@@ -739,7 +753,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.24', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.27', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
