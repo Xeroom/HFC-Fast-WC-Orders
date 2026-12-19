@@ -9,19 +9,77 @@
 	const form = document.getElementById('hfc-fast-order-form');
 	let timer;
 	let sequence = 0;
+	let previewTimer;
+	let previewSequence = 0;
+
+	function post(action, body) {
+		body.set('action', action);
+		body.set('nonce', hfcFastOrder.nonce);
+		return fetch(hfcFastOrder.ajaxUrl, { method: 'POST', body: body, credentials: 'same-origin' })
+			.then(function (response) {
+				if (!response.ok) throw new Error('Request failed');
+				return response.json();
+			});
+	}
+
+	function get(action, term) {
+		const params = new URLSearchParams({ action: action, nonce: hfcFastOrder.nonce, term: term });
+		return fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
+			.then(function (response) {
+				if (!response.ok) throw new Error('Request failed');
+				return response.json();
+			});
+	}
+
+	function setText(id, text) {
+		document.getElementById(id).textContent = text;
+	}
 
 	function addProduct(product) {
 		const existing = document.getElementById('hfc-item-' + product.id);
 		if (existing) {
 			const quantity = existing.querySelector('input[type="number"]');
 			quantity.value = Math.min(10000, Number(quantity.value || 0) + 1);
+			schedulePreview();
 			return;
 		}
 		const row = document.createElement('tr');
 		row.id = 'hfc-item-' + product.id;
 		const name = document.createElement('td');
-		name.textContent = product.name;
+		name.className = 'hfc-item-name';
+		const wrap = document.createElement('div');
+		wrap.style.display = 'flex';
+		wrap.style.gap = '12px';
+		const image = document.createElement('img');
+		image.src = product.image;
+		image.alt = '';
+		image.width = 48;
+		image.height = 48;
+		image.style.objectFit = 'contain';
+		const info = document.createElement('div');
+		const title = document.createElement(product.edit ? 'a' : 'strong');
+		title.textContent = product.full || product.name;
+		if (product.edit) {
+			title.href = product.edit;
+			title.target = '_blank';
+			title.rel = 'noopener';
+		}
+		info.appendChild(title);
+		const detail = function (label, value) {
+			const line = document.createElement('div');
+			line.style.color = '#646970';
+			const strong = document.createElement('strong');
+			strong.textContent = label + ': ';
+			line.append(strong, value);
+			info.appendChild(line);
+		};
+		if (product.sku) detail('SKU', product.sku);
+		if (product.variation_id) detail('Variation ID', String(product.variation_id));
+		(product.attrs || []).forEach(function (attr) { detail(attr.label, attr.value); });
+		wrap.append(image, info);
+		name.appendChild(wrap);
 		const price = document.createElement('td');
+		price.className = 'hfc-price';
 		price.textContent = product.price;
 		const qtyCell = document.createElement('td');
 		const quantity = document.createElement('input');
@@ -32,8 +90,14 @@
 		quantity.step = '1';
 		quantity.value = '1';
 		quantity.required = true;
-		quantity.setAttribute('aria-label', 'Quantity for ' + product.name);
+		quantity.setAttribute('aria-label', 'Quantity for ' + (product.full || product.name));
 		qtyCell.appendChild(quantity);
+		const total = document.createElement('td');
+		total.className = 'hfc-line-total';
+		total.textContent = '—';
+		const gross = document.createElement('td');
+		gross.className = 'hfc-line-gross';
+		gross.textContent = '—';
 		const removeCell = document.createElement('td');
 		const remove = document.createElement('button');
 		remove.type = 'button';
@@ -42,26 +106,19 @@
 		remove.addEventListener('click', function () {
 			row.remove();
 			empty.hidden = items.querySelectorAll('input').length > 0;
+			schedulePreview();
 		});
 		removeCell.appendChild(remove);
-		row.append(name, price, qtyCell, removeCell);
+		row.append(name, price, qtyCell, total, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
+		schedulePreview();
 	}
 
 	function loadProducts() {
 		const current = ++sequence;
-		const params = new URLSearchParams({
-			action: 'hfc_fast_order_products',
-			nonce: hfcFastOrder.nonce,
-			term: search.value.trim()
-		});
 		status.textContent = 'Loading products…';
-		fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
-			.then(function (response) {
-				if (!response.ok) throw new Error('Search failed');
-				return response.json();
-			})
+		get('hfc_fast_order_products', search.value.trim())
 			.then(function (response) {
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
@@ -73,9 +130,7 @@
 					button.className = 'button';
 					button.textContent = product.name + ' — ' + product.price;
 					button.addEventListener('click', function () { addProduct(product); });
-					const line = document.createElement('p');
-					line.appendChild(button);
-					results.appendChild(line);
+					results.appendChild(button);
 				});
 			})
 			.catch(function () {
@@ -85,92 +140,336 @@
 			});
 	}
 
+	function renderPreview(data) {
+		if (data.empty) {
+			['hfc-subtotal', 'hfc-grand'].forEach(function (id) { setText(id, '—'); });
+			setText('hfc-taxes', '—');
+			setText('hfc-discount-total', '');
+			setText('hfc-shipping-total', '');
+			setText('hfc-coupon-notices', '');
+			return;
+		}
+		setText('hfc-fees', data.fees || '');
+		Object.keys(data.custom || {}).forEach(function (index) {
+			const row = document.getElementById('hfc-custom-' + index);
+			if (!row) return;
+			row.querySelector('.hfc-price').textContent = data.custom[index].price;
+			row.querySelector('.hfc-line-total').textContent = data.custom[index].total;
+			row.querySelector('.hfc-line-gross').textContent = data.custom[index].gross;
+		});
+		data.lines.forEach(function (line) {
+			const row = document.getElementById('hfc-item-' + line.id);
+			if (!row) return;
+			row.querySelector('.hfc-price').textContent = line.price;
+			row.querySelector('.hfc-line-total').textContent = line.total;
+			row.querySelector('.hfc-line-gross').textContent = line.gross;
+		});
+		setText('hfc-subtotal', data.subtotal);
+		setText('hfc-discount-total', data.discount ? 'Discounts: −' + data.discount : '');
+		setText('hfc-shipping-total', data.shipping);
+		setText('hfc-grand', data.total);
+		setText('hfc-coupon-notices', data.notices.join(' '));
+		const taxes = document.getElementById('hfc-taxes');
+		taxes.replaceChildren();
+		if (!data.taxes.length) taxes.textContent = '—';
+		data.taxes.forEach(function (tax) {
+			const line = document.createElement('div');
+			line.textContent = tax.label + ': ' + tax.amount;
+			taxes.appendChild(line);
+		});
+		const list = document.getElementById('hfc-rate-list');
+		const selected = form.querySelector('input[name="shipping_choice"]:checked');
+		const selectedValue = selected ? selected.value : '';
+		list.replaceChildren();
+		let found = selectedValue === '' || selectedValue === 'manual';
+		data.rates.forEach(function (rate) {
+			const label = document.createElement('label');
+			const radio = document.createElement('input');
+			radio.type = 'radio';
+			radio.name = 'shipping_choice';
+			radio.value = rate.id;
+			if (rate.id === selectedValue) {
+				radio.checked = true;
+				found = true;
+			}
+			label.append(radio, ' ' + rate.label);
+			list.appendChild(label);
+		});
+		if (!found) form.querySelector('input[name="shipping_choice"][value=""]').checked = true;
+	}
+
+	function preview() {
+		const current = ++previewSequence;
+		if (!items.querySelector('input')) {
+			renderPreview({ empty: true });
+			return;
+		}
+		setText('hfc-grand', 'Calculating…');
+		post('hfc_fast_order_preview', new FormData(form))
+			.then(function (response) {
+				if (current !== previewSequence) return;
+				if (!response.success) {
+					setText('hfc-grand', '—');
+					setText('hfc-coupon-notices', typeof response.data === 'string' ? response.data : 'Unable to calculate totals.');
+					return;
+				}
+				renderPreview(response.data);
+			})
+			.catch(function () {
+				if (current === previewSequence) setText('hfc-grand', 'Unable to calculate totals.');
+			});
+	}
+
+	function schedulePreview() {
+		clearTimeout(previewTimer);
+		previewSequence++;
+		previewTimer = setTimeout(preview, 500);
+	}
+
 	search.addEventListener('input', function () {
 		clearTimeout(timer);
 		sequence++;
 		timer = setTimeout(loadProducts, 250);
 	});
-	form.addEventListener('submit', function (event) {
-		if (form.querySelector('input[name="customer_type"]:checked').value === 'existing' && customerId.value === '0') {
-			event.preventDefault();
-			customerSelected.textContent = 'Select a customer or choose Guest.';
-			customerSearch.focus();
-			return;
+
+	const ignored = ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'address_1', 'ship_first_name', 'ship_last_name', 'ship_address_1'];
+	form.addEventListener('input', function (event) {
+		const target = event.target;
+		if (target === search || target === customerSearch || ignored.indexOf(target.name) !== -1 || !target.name) return;
+		schedulePreview();
+	});
+	form.addEventListener('change', function (event) {
+		const target = event.target;
+		if (target === search || target === customerSearch || ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'ship_first_name', 'ship_last_name'].indexOf(target.name) !== -1 || !target.name) return;
+		schedulePreview();
+	});
+
+	const message = document.getElementById('hfc-message');
+	const emailButton = document.getElementById('hfc-email-order');
+	const viewLink = document.getElementById('hfc-view-order');
+	let createdOrder = 0;
+
+	function showMessage(type, text, link) {
+		message.replaceChildren();
+		const box = document.createElement('div');
+		box.className = 'notice notice-' + type + ' inline';
+		const paragraph = document.createElement('p');
+		paragraph.textContent = text;
+		box.appendChild(paragraph);
+		if (link) {
+			const field = document.createElement('input');
+			field.type = 'text';
+			field.className = 'large-text';
+			field.readOnly = true;
+			field.value = link;
+			field.addEventListener('click', function () { field.select(); });
+			const wrapper = document.createElement('p');
+			wrapper.appendChild(field);
+			box.appendChild(wrapper);
 		}
+		message.appendChild(box);
+		box.scrollIntoView({ block: 'nearest' });
+	}
+
+	form.addEventListener('submit', function (event) {
+		event.preventDefault();
+		if (createdOrder) return;
 		if (!items.querySelector('input')) {
-			event.preventDefault();
 			status.textContent = 'Add at least one product.';
+			showMessage('error', 'Order not created: add at least one product.');
 			search.focus();
 			return;
 		}
-		form.querySelector('input[type="submit"]').disabled = true;
+		const submit = form.querySelector('input[type="submit"]');
+		submit.disabled = true;
+		showMessage('info', 'Creating order…');
+		post('hfc_fast_order_create', new FormData(form))
+			.then(function (response) {
+				if (!response.success) {
+					submit.disabled = false;
+					showMessage('error', 'Order not created: ' + (typeof response.data === 'string' ? response.data : 'an unexpected error occurred.'));
+					return;
+				}
+				createdOrder = response.data.id;
+				showMessage('success', 'Order #' + response.data.number + ' created. Share this payment link with the customer:', response.data.paymentUrl);
+				viewLink.href = response.data.viewUrl;
+				viewLink.hidden = false;
+				emailButton.disabled = false;
+			})
+			.catch(function () {
+				submit.disabled = false;
+				showMessage('error', 'Order not created: the request failed. Check Orders before trying again.');
+			});
 	});
-	loadProducts();
 
-	const lookup = document.getElementById('hfc-lookup');
+	emailButton.addEventListener('click', function () {
+		if (!createdOrder) return;
+		emailButton.disabled = true;
+		const body = new FormData();
+		body.set('order_id', String(createdOrder));
+		post('hfc_fast_order_email', body)
+			.then(function (response) {
+				showMessage(response.success ? 'success' : 'error', response.success ? response.data : 'Email not sent: ' + response.data);
+			})
+			.catch(function () { showMessage('error', 'Email not sent: the request failed.'); })
+			.then(function () { emailButton.disabled = false; });
+	});
+
+	document.getElementById('hfc-new-order').addEventListener('click', function () {
+		window.location.href = window.location.pathname + '?page=hfc-fast-order';
+	});
+
 	const customerSearch = document.getElementById('hfc-customer-search');
 	const customerResults = document.getElementById('hfc-customer-results');
 	const customerId = document.getElementById('hfc-customer-id');
 	const customerSelected = document.getElementById('hfc-customer-selected');
 	const fields = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'city', 'postcode', 'country', 'state'];
-	let customerTimer;
-	let customerSequence = 0;
 
-	function setCustomerType(type) {
-		const existing = type === 'existing';
-		lookup.hidden = !existing;
-		if (!existing) {
-			customerId.value = '0';
-			customerSelected.textContent = '';
-			customerResults.replaceChildren();
-		}
+	function loadCustomer(customer) {
+		customerId.value = String(customer.id);
+		fields.forEach(function (name) {
+			const input = form.elements[name];
+			if (input && customer[name]) input.value = customer[name];
+		});
+		customerSelected.textContent = 'Customer: ' + customer.label;
+		schedulePreview();
 	}
 
-	form.querySelectorAll('input[name="customer_type"]').forEach(function (radio) {
-		radio.addEventListener('change', function () { setCustomerType(radio.value); });
+	customerSearch.addEventListener('keydown', function (event) {
+		if (event.key !== 'Enter') return;
+		event.preventDefault();
+		const term = customerSearch.value.trim();
+		if (term.length < 2) return;
+		customerResults.textContent = 'Searching…';
+		get('hfc_fast_order_customers', term)
+			.then(function (response) {
+				if (!response.success) throw new Error('Search failed');
+				customerResults.replaceChildren();
+				if (!response.data.length) {
+					customerResults.textContent = 'No customers found.';
+					return;
+				}
+				loadCustomer(response.data[0]);
+				response.data.slice(1).forEach(function (customer) {
+					const button = document.createElement('button');
+					button.type = 'button';
+					button.className = 'button';
+					button.textContent = customer.label;
+					button.addEventListener('click', function () {
+						loadCustomer(customer);
+						customerResults.replaceChildren();
+					});
+					customerResults.appendChild(button);
+				});
+			})
+			.catch(function () {
+				customerResults.textContent = 'Unable to search customers.';
+			});
 	});
 
-	customerSearch.addEventListener('input', function () {
-		clearTimeout(customerTimer);
-		const current = ++customerSequence;
-		customerTimer = setTimeout(function () {
-			const params = new URLSearchParams({
-				action: 'hfc_fast_order_customers',
-				nonce: hfcFastOrder.nonce,
-				term: customerSearch.value.trim()
-			});
-			fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
-				.then(function (response) {
-					if (!response.ok) throw new Error('Search failed');
-					return response.json();
-				})
-				.then(function (response) {
-					if (current !== customerSequence || !response.success) return;
-					customerResults.replaceChildren();
-					if (!response.data.length) {
-						customerResults.textContent = 'No customers found.';
-						return;
-					}
-					response.data.forEach(function (customer) {
-						const button = document.createElement('button');
-						button.type = 'button';
-						button.className = 'button';
-						button.textContent = customer.label;
-						button.addEventListener('click', function () {
-							customerId.value = String(customer.id);
-							fields.forEach(function (name) {
-								const input = form.elements[name];
-								if (input && customer[name]) input.value = customer[name];
-							});
-							customerSelected.textContent = 'Selected: ' + customer.label;
-							customerResults.replaceChildren();
-						});
-						customerResults.appendChild(button);
-					});
-				})
-				.catch(function () {
-					if (current === customerSequence) customerResults.textContent = 'Unable to search customers.';
-				});
-		}, 250);
+	document.getElementById('hfc-customer-clear').addEventListener('click', function () {
+		customerId.value = '0';
+		customerSelected.textContent = 'Guest customer';
+		customerResults.replaceChildren();
+		customerSearch.value = '';
 	});
+
+	const shipToggle = document.getElementById('hfc-ship-different');
+	shipToggle.addEventListener('change', function () {
+		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
+	});
+
+	const customPanel = document.getElementById('hfc-custom-panel');
+	const customError = document.getElementById('hfc-custom-error');
+	let customIndex = 0;
+
+	document.getElementById('hfc-custom-toggle').addEventListener('click', function () {
+		customPanel.hidden = !customPanel.hidden;
+		if (!customPanel.hidden) document.getElementById('hfc-custom-name').focus();
+	});
+	document.getElementById('hfc-custom-type').addEventListener('change', function (event) {
+		document.getElementById('hfc-custom-qty').hidden = event.target.value === 'fee';
+	});
+
+	document.getElementById('hfc-custom-add').addEventListener('click', function () {
+		const type = document.getElementById('hfc-custom-type').value;
+		const name = document.getElementById('hfc-custom-name').value.trim();
+		const amount = document.getElementById('hfc-custom-amount').value.trim();
+		const qty = type === 'fee' ? '1' : document.getElementById('hfc-custom-qty').value.trim();
+		const taxable = document.getElementById('hfc-custom-taxable').checked;
+		if (!name || !/^\d{1,8}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || !/^\d+$/.test(qty) || Number(qty) < 1 || Number(qty) > 10000) {
+			customError.textContent = 'Enter a name, a positive amount and a valid quantity.';
+			return;
+		}
+		customError.textContent = '';
+		const index = customIndex++;
+		const prefix = 'custom[' + index + ']';
+		const row = document.createElement('tr');
+		row.id = 'hfc-custom-' + index;
+		const nameCell = document.createElement('td');
+		const title = document.createElement('strong');
+		title.textContent = name;
+		nameCell.append(title, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
+		[['type', type], ['name', name], ['amount', amount]].forEach(function (pair) {
+			const hidden = document.createElement('input');
+			hidden.type = 'hidden';
+			hidden.name = prefix + '[' + pair[0] + ']';
+			hidden.value = pair[1];
+			nameCell.appendChild(hidden);
+		});
+		if (taxable) {
+			const hidden = document.createElement('input');
+			hidden.type = 'hidden';
+			hidden.name = prefix + '[taxable]';
+			hidden.value = '1';
+			nameCell.appendChild(hidden);
+		}
+		const price = document.createElement('td');
+		price.className = 'hfc-price';
+		price.textContent = amount;
+		const qtyCell = document.createElement('td');
+		if (type === 'fee') {
+			const hidden = document.createElement('input');
+			hidden.type = 'hidden';
+			hidden.name = prefix + '[qty]';
+			hidden.value = '1';
+			qtyCell.append('1', hidden);
+		} else {
+			const quantity = document.createElement('input');
+			quantity.type = 'number';
+			quantity.name = prefix + '[qty]';
+			quantity.min = '1';
+			quantity.max = '10000';
+			quantity.step = '1';
+			quantity.value = qty;
+			quantity.required = true;
+			quantity.setAttribute('aria-label', 'Quantity for ' + name);
+			qtyCell.appendChild(quantity);
+		}
+		const total = document.createElement('td');
+		total.className = 'hfc-line-total';
+		total.textContent = '—';
+		const gross = document.createElement('td');
+		gross.className = 'hfc-line-gross';
+		gross.textContent = '—';
+		const removeCell = document.createElement('td');
+		const remove = document.createElement('button');
+		remove.type = 'button';
+		remove.className = 'button';
+		remove.textContent = 'Remove';
+		remove.addEventListener('click', function () {
+			row.remove();
+			empty.hidden = items.querySelectorAll('input').length > 0;
+			schedulePreview();
+		});
+		removeCell.appendChild(remove);
+		row.append(nameCell, price, qtyCell, total, gross, removeCell);
+		items.appendChild(row);
+		empty.hidden = true;
+		document.getElementById('hfc-custom-name').value = '';
+		document.getElementById('hfc-custom-amount').value = '';
+		schedulePreview();
+	});
+
+	loadProducts();
 }());
