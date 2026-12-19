@@ -223,6 +223,7 @@
 		const checked = form.querySelector('input[name="shipping_choice"]:checked');
 		const fallback = document.getElementById('hfc-shipping-choice-fallback');
 		if (checked) fallback.value = checked.value;
+		document.getElementById('hfc-shipping-choice-touched').value = shippingChoiceTouched ? '1' : '0';
 	}
 
 	function preview() {
@@ -267,7 +268,10 @@
 	});
 	form.addEventListener('change', function (event) {
 		const target = event.target;
-		if (target.name === 'shipping_choice') shippingChoiceTouched = true;
+		if (target.name === 'shipping_choice') {
+			shippingChoiceTouched = true;
+			document.getElementById('hfc-shipping-choice-touched').value = '1';
+		}
 		if (target === search || target === customerSearch || ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'ship_first_name', 'ship_last_name'].indexOf(target.name) !== -1 || !target.name) return;
 		schedulePreview();
 	});
@@ -352,7 +356,7 @@
 	const customerResults = document.getElementById('hfc-customer-results');
 	const customerId = document.getElementById('hfc-customer-id');
 	const customerSelected = document.getElementById('hfc-customer-selected');
-	const fields = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'city', 'postcode', 'country', 'state'];
+	const fields = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'address_2', 'city', 'postcode', 'country', 'state'];
 	let customerTimer;
 	let customerSequence = 0;
 
@@ -360,7 +364,7 @@
 		customerId.value = String(customer.id);
 		fields.forEach(function (name) {
 			const input = form.elements[name];
-			if (input && customer[name]) input.value = customer[name];
+			if (input) input.value = customer[name] || '';
 		});
 		customerSearch.value = customer.label;
 		customerSelected.textContent = 'Customer: ' + customer.label;
@@ -435,6 +439,71 @@
 		customerSelected.textContent = 'Guest customer';
 		customerResults.replaceChildren();
 		customerSearch.value = '';
+	});
+
+	const postcodeInput = document.getElementById('hfc-postcode');
+	const postcodeButton = document.getElementById('hfc-postcode-find');
+	const postcodeResults = document.getElementById('hfc-postcode-results');
+	const postcodeStatus = document.getElementById('hfc-postcode-status');
+	let postcodeAddresses = [];
+
+	function lookupPostcode() {
+		const postcode = postcodeInput.value.trim();
+		if (!postcode) {
+			postcodeStatus.textContent = 'Enter a postcode.';
+			postcodeResults.hidden = true;
+			postcodeInput.focus();
+			return;
+		}
+		const body = new FormData();
+		body.set('postcode', postcode);
+		postcodeButton.disabled = true;
+		postcodeStatus.textContent = 'Finding addresses…';
+		postcodeResults.hidden = true;
+		post('hfc_ideal_postcode_lookup', body)
+			.then(function (response) {
+				if (!response.success) throw new Error(typeof response.data === 'string' ? response.data : 'Address lookup failed.');
+				postcodeAddresses = response.data;
+				postcodeResults.replaceChildren();
+				const prompt = document.createElement('option');
+				prompt.value = '';
+				prompt.textContent = 'Select an address…';
+				postcodeResults.appendChild(prompt);
+				postcodeAddresses.forEach(function (address, index) {
+					const option = document.createElement('option');
+					option.value = String(index);
+					option.textContent = address.label;
+					postcodeResults.appendChild(option);
+				});
+				postcodeResults.hidden = false;
+				postcodeStatus.textContent = postcodeAddresses.length + (postcodeAddresses.length === 1 ? ' address found.' : ' addresses found.');
+				postcodeResults.focus();
+			})
+			.catch(function (error) {
+				postcodeAddresses = [];
+				postcodeResults.hidden = true;
+				postcodeStatus.textContent = error.message;
+			})
+			.then(function () { postcodeButton.disabled = false; });
+	}
+
+	postcodeButton.addEventListener('click', lookupPostcode);
+	postcodeInput.addEventListener('keydown', function (event) {
+		if (event.key !== 'Enter') return;
+		event.preventDefault();
+		lookupPostcode();
+	});
+	postcodeResults.addEventListener('change', function () {
+		const address = postcodeAddresses[Number(postcodeResults.value)];
+		if (!address) return;
+		form.elements.address_1.value = address.address_1;
+		form.elements.address_2.value = address.address_2;
+		form.elements.city.value = address.city;
+		form.elements.state.value = address.county;
+		postcodeInput.value = address.postcode;
+		form.elements.country.value = 'GB';
+		postcodeStatus.textContent = 'Address selected.';
+		schedulePreview();
 	});
 
 	const shipToggle = document.getElementById('hfc-ship-different');

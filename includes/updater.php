@@ -1,4 +1,6 @@
 <?php
+declare(strict_types=1);
+
 /**
  * One-click GitHub updater, modelled on the Henley Fan Fulfillment Hub plugin.
  */
