@@ -2,12 +2,16 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.0.0
+ * Version: 1.1.0
  * Requires Plugins: woocommerce
+ * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
+ * Primary Branch: main
  * Text Domain: hfc-fast-wc-orders
  */
 
 defined( 'ABSPATH' ) || exit;
+
+require_once __DIR__ . '/includes/updater.php';
 
 add_action( 'before_woocommerce_init', function () {
 	if ( class_exists( '\Automattic\WooCommerce\Utilities\FeaturesUtil' ) ) {
@@ -67,6 +71,7 @@ function hfc_fast_order_page() {
 		return;
 	}
 	echo '<div class="wrap"><h1>Fast order</h1>';
+	hfc_fo_render_update_ui();
 	if ( ! class_exists( 'WooCommerce' ) ) {
 		echo '<div class="notice notice-error"><p>WooCommerce must be active to create orders.</p></div></div>';
 		return;
@@ -113,7 +118,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.0.0', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.1.0', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
