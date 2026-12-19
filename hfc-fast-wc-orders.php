@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.2
+ * Version: 1.3.3
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -465,9 +465,9 @@ function hfc_fast_order_page() {
 				</table>
 				<div id="hfc-bottom">
 					<div>
-						<p><label for="hfc-customer-note"><strong>Customer provided note</strong></label><br>
+						<p><label for="hfc-customer-note"><strong>Order notes</strong> <span class="description">(saved on the order and shown to the customer)</span></label><br>
 						<textarea id="hfc-customer-note" name="customer_note" placeholder="Add a note"></textarea></p>
-						<p><label for="hfc-private-note"><strong>Private note</strong></label><br>
+						<p><label for="hfc-private-note"><strong>Private notes</strong> <span class="description">(internal only, never shown to the customer)</span></label><br>
 						<textarea id="hfc-private-note" name="private_note" placeholder="Add a note"></textarea></p>
 					</div>
 					<div>
@@ -520,7 +520,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.2', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.3', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
