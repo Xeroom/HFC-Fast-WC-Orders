@@ -2,7 +2,7 @@
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.27
+ * Version: 1.3.29
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -593,9 +593,14 @@ function hfc_fast_order_page() {
 	}
 	?>
 	<style>
-		#hfc-layout{display:grid;grid-template-columns:minmax(0,1fr) 320px;gap:20px;align-items:start;margin-top:15px}
+		#hfc-layout{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:20px;align-items:start;margin-top:15px}
 		#hfc-layout .hfc-box{background:#fff;border:1px solid #c3c4c7;padding:12px 16px}
 		#hfc-layout .hfc-box h2{margin:0 0 10px;font-size:14px}
+		#hfc-layout> .hfc-box:first-child{display:contents}
+		#hfc-search-column,#hfc-order-column{background:#fff;border:1px solid #c3c4c7;padding:12px 16px;min-width:0}
+		#hfc-search-column{grid-column:1;grid-row:1}
+		#hfc-order-column{grid-column:1/-1;grid-row:2}
+		#hfc-side{grid-column:2;grid-row:1}
 		#hfc-side input,#hfc-side select{width:100%;margin-bottom:6px}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
 		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:8px;border-bottom:1px solid #eee}
@@ -611,6 +616,8 @@ function hfc_fast_order_page() {
 		#hfc-results .button,#hfc-customer-results .button{display:block;margin-bottom:2px;text-align:left;height:auto;min-height:0;padding:1px 8px;line-height:1.7;font-size:13px;white-space:normal}
 		#hfc-results{width:100%;max-height:248px;overflow-y:auto;box-sizing:border-box}
 		#hfc-results .button{width:100%;box-sizing:border-box}
+		#hfc-results .button:nth-child(even){background:#eaf4ff;border-color:#b8d8f0}
+		#hfc-results .button:nth-child(even):hover,#hfc-results .button:nth-child(even):focus{background:#dbeeff}
 		#hfc-customer-results{max-height:250px;overflow-y:auto;background:#fff;border:1px solid #c3c4c7;border-top:0;box-shadow:0 2px 6px rgba(0,0,0,.16)}
 		#hfc-customer-results:empty{display:none;border:0;box-shadow:none}
 		#hfc-customer-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
@@ -642,7 +649,12 @@ function hfc_fast_order_page() {
 		#hfc-rate-list{display:block}
 		#hfc-ship-info{margin-bottom:6px;color:#646970}
 		.hfc-notice{color:#b32d2e}
-		@media(max-width:900px){#hfc-layout,#hfc-bottom{grid-template-columns:1fr}}
+		@media(max-width:900px){
+			#hfc-layout,#hfc-bottom{grid-template-columns:1fr}
+			#hfc-search-column{grid-column:1;grid-row:1}
+			#hfc-side{grid-column:1;grid-row:2}
+			#hfc-order-column{grid-column:1;grid-row:3}
+		}
 	</style>
 	<form method="post" action="<?php echo esc_url( admin_url( 'admin-post.php' ) ); ?>" id="hfc-fast-order-form">
 		<input type="hidden" name="action" value="hfc_fast_order_create">
@@ -650,20 +662,23 @@ function hfc_fast_order_page() {
 		<?php wp_nonce_field( 'hfc_fast_order_create' ); ?>
 		<div id="hfc-layout">
 			<div class="hfc-box">
-				<h2>Order details</h2>
-				<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off">
-				<p id="hfc-search-status" aria-live="polite"></p>
-				<div id="hfc-results"></div>
-				<p><button type="button" class="button button-small" id="hfc-custom-toggle">Add custom product or fee</button></p>
-				<div id="hfc-custom-panel" hidden style="background:#f6f7f7;border:1px solid #c3c4c7;padding:10px;margin-bottom:10px">
-					<select id="hfc-custom-type" aria-label="Type"><option value="product">Custom product</option><option value="fee">Fee</option></select>
-					<input id="hfc-custom-name" type="text" placeholder="Name / description" aria-label="Name">
-					<input id="hfc-custom-amount" type="number" min="0" step="0.01" placeholder="Amount ex tax" aria-label="Amount excluding tax">
-					<input id="hfc-custom-qty" type="number" min="1" max="10000" step="1" value="1" aria-label="Quantity" style="width:70px">
-					<label><input id="hfc-custom-taxable" type="checkbox" checked> Taxable</label>
-					<button type="button" class="button button-primary" id="hfc-custom-add">Add to order</button>
-					<span id="hfc-custom-error" class="hfc-notice"></span>
+				<div id="hfc-search-column">
+					<h2>Order details</h2>
+					<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off">
+					<p id="hfc-search-status" aria-live="polite"></p>
+					<div id="hfc-results"></div>
+					<p><button type="button" class="button button-small" id="hfc-custom-toggle">Add custom product or fee</button></p>
+					<div id="hfc-custom-panel" hidden style="background:#f6f7f7;border:1px solid #c3c4c7;padding:10px;margin-bottom:10px">
+						<select id="hfc-custom-type" aria-label="Type"><option value="product">Custom product</option><option value="fee">Fee</option></select>
+						<input id="hfc-custom-name" type="text" placeholder="Name / description" aria-label="Name">
+						<input id="hfc-custom-amount" type="number" min="0" step="0.01" placeholder="Amount ex tax" aria-label="Amount excluding tax">
+						<input id="hfc-custom-qty" type="number" min="1" max="10000" step="1" value="1" aria-label="Quantity" style="width:70px">
+						<label><input id="hfc-custom-taxable" type="checkbox" checked> Taxable</label>
+						<button type="button" class="button button-primary" id="hfc-custom-add">Add to order</button>
+						<span id="hfc-custom-error" class="hfc-notice"></span>
+					</div>
 				</div>
+				<div id="hfc-order-column">
 				<table id="hfc-items-table">
 					<colgroup><col><col><col><col><col><col><col></colgroup>
 					<thead><tr><th>Item</th><th>Price</th><th>Qty</th><th>Total</th><th>VAT</th><th>Total inc</th><th></th></tr></thead>
@@ -703,6 +718,7 @@ function hfc_fast_order_page() {
 				<div>
 						<p class="description">The billing address is used for shipping unless a different shipping address is entered; the shipping address determines tax and shipping rates. Review the order before sharing the link.</p>
 						<?php submit_button( 'Create order and payment link' ); ?>
+				</div>
 				</div>
 			</div>
 			<div class="hfc-box" id="hfc-side">
@@ -753,7 +769,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.27', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.29', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
