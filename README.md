@@ -12,6 +12,10 @@ Use the right-hand panel as a guest or look up an existing customer (search by n
 
 The billing address is used for shipping unless you tick **Ship to a different address?** and enter one. Taxes use WooCommerce's configured rates and the supplied address. Only purchasable, in-stock simple products and fully specified variations are supported. A payment link requires a positive total. Managed stock is reduced when the order is created and restored by WooCommerce when it is cancelled; review or cancel unpaid orders promptly. Orders are created as guest orders unless an existing customer is selected and use the store's configured currency, prices, taxes and payment gateways; creating new customer accounts is not supported.
 
+## Address lookup
+
+The billing postcode field can look up UK premises with Ideal Postcodes. Define `HFC_IDEAL_POSTCODES_KEY` in `wp-config.php` for the production key, or save it under **WooCommerce → Fast Order Settings**. The constant takes priority over the `hfc_ideal_postcodes_api_key` option, which defaults to `ak_test`. Successful postcode results are cached locally for 30 days.
+
 ## Updates
 
 On **WooCommerce → Fast order**, the **Check & Install Update (vX.Y.Z)** button shows the installed version, compares it with the `main` branch on GitHub and installs a newer version in place. It requires the `manage_woocommerce` capability, like the rest of the tool. Bump the `Version:` header in `hfc-fast-wc-orders.php` for each release.
