@@ -141,15 +141,20 @@
 	}
 
 	function renderPreview(data) {
+		const ids = {
+			'hfc-count': 'count', 'hfc-subtotal': 'subtotal', 'hfc-subtotal-inc': 'subtotalInc',
+			'hfc-fees': 'fees', 'hfc-fees-inc': 'feesInc', 'hfc-coupon': 'coupon', 'hfc-coupon-inc': 'couponInc',
+			'hfc-discount': 'discount', 'hfc-discount-inc': 'discountInc', 'hfc-shipping': 'shipping',
+			'hfc-shipping-inc': 'shippingInc', 'hfc-tax-total': 'taxTotal', 'hfc-grand-ex': 'totalEx', 'hfc-grand': 'total'
+		};
 		if (data.empty) {
-			['hfc-subtotal', 'hfc-grand'].forEach(function (id) { setText(id, '—'); });
-			setText('hfc-taxes', '—');
-			setText('hfc-discount-total', '');
-			setText('hfc-shipping-total', '');
+			Object.keys(ids).forEach(function (id) { setText(id, id === 'hfc-count' || id.indexOf('total') !== -1 || id.indexOf('grand') !== -1 || id.indexOf('subtotal') !== -1 ? '—' : ''); });
+			setText('hfc-taxes', '');
 			setText('hfc-coupon-notices', '');
+			setText('hfc-ship-info', '');
 			return;
 		}
-		setText('hfc-fees', data.fees || '');
+		Object.keys(ids).forEach(function (id) { setText(id, String(data[ids[id]])); });
 		Object.keys(data.custom || {}).forEach(function (index) {
 			const row = document.getElementById('hfc-custom-' + index);
 			if (!row) return;
@@ -164,14 +169,13 @@
 			row.querySelector('.hfc-line-total').textContent = line.total;
 			row.querySelector('.hfc-line-gross').textContent = line.gross;
 		});
-		setText('hfc-subtotal', data.subtotal);
-		setText('hfc-discount-total', data.discount ? 'Discounts: −' + data.discount : '');
-		setText('hfc-shipping-total', data.shipping);
-		setText('hfc-grand', data.total);
 		setText('hfc-coupon-notices', data.notices.join(' '));
+		const info = [];
+		info.push('Shipping zone: ' + (data.zone || 'none matched'));
+		if (data.classes.length) info.push('Shipping class: ' + data.classes.join(', '));
+		setText('hfc-ship-info', info.join(' · '));
 		const taxes = document.getElementById('hfc-taxes');
 		taxes.replaceChildren();
-		if (!data.taxes.length) taxes.textContent = '—';
 		data.taxes.forEach(function (tax) {
 			const line = document.createElement('div');
 			line.textContent = tax.label + ': ' + tax.amount;
