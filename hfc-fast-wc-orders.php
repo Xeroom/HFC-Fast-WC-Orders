@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.61
+ * Version: 1.3.62
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -133,21 +133,46 @@ function hfc_fast_order_sku( $product ): string {
 	return '' !== $sku ? $sku : '#' . $product->get_id();
 }
 
-function hfc_fast_order_short_name( $product ) {
-	$brand = hfc_fast_order_attr_value( $product, array( 'brand', 'brands', 'product-brand' ) );
-	if ( '' === $brand && ! $product->is_type( 'variation' ) ) {
-		foreach ( array( 'product_brand', 'pa_brand', 'pa_brands' ) as $taxonomy ) {
-			if ( ! taxonomy_exists( $taxonomy ) ) {
-				continue;
-			}
-			$terms = wc_get_product_terms( $product->get_id(), $taxonomy, array( 'fields' => 'names' ) );
-			if ( $terms ) {
-				$brand = (string) $terms[0];
-				break;
-			}
+function hfc_fast_order_parent_attr_value( $product, $keys ) {
+	if ( ! $product->is_type( 'variation' ) ) {
+		return '';
+	}
+	$parent = wc_get_product( $product->get_parent_id() );
+	return $parent ? hfc_fast_order_attr_value( $parent, $keys ) : '';
+}
+
+function hfc_fast_order_product_term( $product, $taxonomies ) {
+	$term_product = $product->is_type( 'variation' ) ? wc_get_product( $product->get_parent_id() ) : $product;
+	if ( ! $term_product ) {
+		return '';
+	}
+	foreach ( $taxonomies as $taxonomy ) {
+		if ( ! taxonomy_exists( $taxonomy ) ) {
+			continue;
+		}
+		$terms = wc_get_product_terms( $term_product->get_id(), $taxonomy, array( 'fields' => 'names' ) );
+		if ( $terms ) {
+			return (string) $terms[0];
 		}
 	}
+	return '';
+}
+
+function hfc_fast_order_short_name( $product ) {
+	$brand = hfc_fast_order_attr_value( $product, array( 'brand', 'brands', 'product-brand' ) );
+	if ( '' === $brand ) {
+		$brand = hfc_fast_order_parent_attr_value( $product, array( 'brand', 'brands', 'product-brand' ) );
+	}
+	if ( '' === $brand ) {
+		$brand = hfc_fast_order_product_term( $product, array( 'product_brand', 'pa_brand', 'pa_brands' ) );
+	}
 	$model = hfc_fast_order_attr_value( $product, array( 'model', 'models', 'fan-model' ) );
+	if ( '' === $model ) {
+		$model = hfc_fast_order_parent_attr_value( $product, array( 'model', 'models', 'fan-model' ) );
+	}
+	if ( '' === $model ) {
+		$model = hfc_fast_order_product_term( $product, array( 'pa_model', 'pa_fan-model' ) );
+	}
 	$parts = array( $brand, $model );
 	$parts[] = hfc_fast_order_attr_value( $product, array( 'fan-size', 'size' ) );
 	$parts[] = hfc_fast_order_attr_value( $product, array( 'motor-finish', 'motor-colour', 'motor-color' ) );
@@ -1027,7 +1052,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.61', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.62', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
