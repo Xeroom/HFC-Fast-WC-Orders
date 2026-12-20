@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.129
+ * Version: 1.3.130
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -454,7 +454,6 @@ function hfc_fast_order_search_categories_match( array $data, string $term ): bo
 		'wall fan' => '/\bwall\s+fan(?:s)?\b/',
 		'hugger' => '/\b(?:flush\s*\/\s*hugger|flush\s+mount|hugger(?:\s+fan)?s?)\b/',
 		'control'  => '/\bcontrol(?:s)?\b/',
-		'fan'      => '/\bfan(?:s)?\b/',
 	);
 	foreach ( $rules as $phrase => $pattern ) {
 		if ( preg_match( '/(?:^|\s)' . preg_quote( $phrase, '/' ) . '(?:\s|$)/i', $term ) && 1 !== preg_match( $pattern, $category_text ) ) {
@@ -621,7 +620,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v24_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v25_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -1487,7 +1486,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.129', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.130', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
