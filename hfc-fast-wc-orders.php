@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.71
+ * Version: 1.3.75
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -316,6 +316,15 @@ function hfc_fast_order_product_data( $product ) {
 	) );
 }
 
+function hfc_fast_order_is_excluded_search_product( array $data ): bool {
+	$parts = array( (string) ( $data['name'] ?? '' ), (string) ( $data['full'] ?? '' ) );
+	foreach ( $data['attrs'] ?? array() as $attribute ) {
+		$parts[] = (string) ( $attribute['value'] ?? '' );
+	}
+	$searchable = implode( ' ', $parts );
+	return 1 === preg_match( '/\b2\.?\s*4\s*g(?:hz)?\s+remote\b/i', $searchable );
+}
+
 add_action( 'wp_ajax_hfc_fast_order_customers', function () {
 	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
 		wp_send_json_error( 'Not allowed.', 403 );
@@ -450,7 +459,10 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	foreach ( $ids as $id ) {
 		$product = hfc_fast_order_product( $id );
 		if ( $product ) {
-			$results[] = hfc_fast_order_product_data( $product );
+			$data = hfc_fast_order_product_data( $product );
+			if ( ! hfc_fast_order_is_excluded_search_product( $data ) ) {
+				$results[] = $data;
+			}
 		}
 		if ( count( $results ) >= 20 ) {
 			break;
@@ -997,7 +1009,10 @@ function hfc_fast_order_page() {
 		#hfc-results{width:100%;max-height:248px;overflow-y:auto;box-sizing:border-box}
 		#hfc-results .button{width:100%;box-sizing:border-box}
 		#hfc-results .button:nth-child(even){background:#eaf4ff;border-color:#b8d8f0}
-		#hfc-results .button:nth-child(even):hover,#hfc-results .button:nth-child(even):focus{background:#dbeeff}
+		#hfc-results .button:hover,#hfc-results .button:focus{background:#dbeeff;border-color:#2271b1;box-shadow:0 0 0 1px #2271b1;position:relative;z-index:1}
+		#hfc-search-shortcuts{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+		.hfc-search-shortcut-row{display:flex;gap:4px}
+		.hfc-search-shortcut-row .button{flex:1 1 0;min-height:24px;margin:0;padding:0 5px;line-height:22px}
 		#hfc-customer-results{max-height:250px;overflow-y:auto;background:#fff;border:1px solid #c3c4c7;border-top:0;box-shadow:0 2px 6px rgba(0,0,0,.16)}
 		#hfc-customer-results:empty{display:none;border:0;box-shadow:none}
 		#hfc-customer-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
@@ -1054,10 +1069,35 @@ function hfc_fast_order_page() {
 		<div id="hfc-layout">
 			<div class="hfc-box">
 				<div id="hfc-search-column">
-					<h2>Order details</h2>
-					<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off">
+					<h2>Product details</h2>
+					<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off" aria-controls="hfc-results">
+					<div id="hfc-search-shortcuts" aria-label="Product search shortcuts">
+						<div class="hfc-search-shortcut-row">
+							<button type="button" class="button button-small" data-hfc-search-term="Zephyr">Zephyr</button>
+							<button type="button" class="button button-small" data-hfc-search-term="MrKen">MrKen</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Matthews">Matthews</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Casa">Casa</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Hunter">Hunter</button>
+						</div>
+						<div class="hfc-search-shortcut-row">
+							<button type="button" class="button button-small" data-hfc-search-term="Fan">Fan</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Drop rod">Drop rod</button>
+							<button type="button" class="button button-small" data-hfc-search-term="LED">LED</button>
+							<button type="button" class="button button-small" data-hfc-search-term="wall fan">wall fan</button>
+							<button type="button" class="button button-small" data-hfc-search-term="control">control</button>
+						</div>
+						<div class="hfc-search-shortcut-row">
+							<button type="button" class="button button-small" data-hfc-search-term='12"'>12"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='30"'>30"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='40"'>40"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='48"'>48"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='52"'>52"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='60"'>60"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='72"'>72"</button>
+						</div>
+					</div>
 					<p id="hfc-search-status" aria-live="polite"></p>
-					<div id="hfc-results"></div>
+					<div id="hfc-results" role="listbox" aria-label="Product search results"></div>
 					<p><button type="button" class="button button-small" id="hfc-custom-toggle">Add custom product or fee</button></p>
 					<div id="hfc-custom-panel" hidden style="background:#f6f7f7;border:1px solid #c3c4c7;padding:10px;margin-bottom:10px">
 						<select id="hfc-custom-type" aria-label="Type"><option value="product">Custom product</option><option value="fee">Fee</option></select>
@@ -1067,17 +1107,6 @@ function hfc_fast_order_page() {
 						<label><input id="hfc-custom-taxable" type="checkbox" checked> Taxable</label>
 						<button type="button" class="button button-primary" id="hfc-custom-add">Add to order</button>
 						<span id="hfc-custom-error" class="hfc-notice"></span>
-					</div>
-					<div id="hfc-message" role="status" aria-live="polite"></div>
-					<div id="hfc-actions">
-						<div class="hfc-action-row">
-							<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
-							<a class="button" id="hfc-view-order" aria-disabled="true">View Order in WC</a>
-						</div>
-						<div class="hfc-action-row">
-							<input type="submit" class="button button-primary" value="Create order and payment link">
-							<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
-						</div>
 					</div>
 				</div>
 				<div id="hfc-order-column">
@@ -1169,12 +1198,23 @@ function hfc_fast_order_page() {
 				<textarea id="hfc-customer-note" name="customer_note" placeholder="Add a note"></textarea></p>
 				<p><label for="hfc-private-note"><strong>Private note</strong> <span class="description">(internal only)</span></label><br>
 				<textarea id="hfc-private-note" name="private_note" placeholder="Add a note"></textarea></p>
+				<div id="hfc-message" role="status" aria-live="polite"></div>
+				<div id="hfc-actions">
+					<div class="hfc-action-row">
+						<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
+						<a class="button" id="hfc-view-order" aria-disabled="true">View Order in WC</a>
+					</div>
+					<div class="hfc-action-row">
+						<input type="submit" class="button button-primary" value="Create order and payment link">
+						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
+					</div>
+				</div>
 			</div>
 		</div>
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.71', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.75', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
