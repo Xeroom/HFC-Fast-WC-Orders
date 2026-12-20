@@ -175,6 +175,11 @@
 			.then(function (response) {
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
+				if (!nonLedOnly && !/\bLED\b/i.test(search.value)) {
+					response.data.sort(function (first, second) {
+						return Number(first.is_led) - Number(second.is_led);
+					});
+				}
 				results.replaceChildren();
 				status.textContent = response.data.length ? (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:') : 'No products found.';
 				response.data.forEach(function (product) {
