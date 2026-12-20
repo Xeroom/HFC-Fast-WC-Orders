@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.57
+ * Version: 1.3.61
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -107,11 +107,8 @@ function hfc_fast_order_product( $id ) {
 	return $product;
 }
 
-function hfc_fast_order_attr_value( $product, $parent, $keys ) {
+function hfc_fast_order_attr_value( $product, $keys ) {
 	$attributes = $product->get_attributes();
-	if ( $parent && $parent !== $product ) {
-		$attributes = array_merge( $parent->get_attributes(), array_filter( $attributes, 'strlen' ) );
-	}
 	foreach ( $attributes as $name => $value ) {
 		$slug = sanitize_title( str_replace( 'pa_', '', is_object( $value ) ? $value->get_name() : $name ) );
 		if ( ! in_array( $slug, $keys, true ) ) {
@@ -119,7 +116,7 @@ function hfc_fast_order_attr_value( $product, $parent, $keys ) {
 		}
 		$taxonomy = is_object( $value ) ? $value->get_name() : $name;
 		if ( is_object( $value ) ) {
-			$value = implode( ', ', $value->is_taxonomy() ? wc_get_product_terms( $parent ? $parent->get_id() : $product->get_id(), $taxonomy, array( 'fields' => 'names' ) ) : $value->get_options() );
+			$value = implode( ', ', $value->is_taxonomy() ? wc_get_product_terms( $product->get_id(), $taxonomy, array( 'fields' => 'names' ) ) : $value->get_options() );
 		} elseif ( taxonomy_exists( $taxonomy ) ) {
 			$term  = get_term_by( 'slug', $value, $taxonomy );
 			$value = $term ? $term->name : $value;
@@ -131,46 +128,32 @@ function hfc_fast_order_attr_value( $product, $parent, $keys ) {
 	return '';
 }
 
+function hfc_fast_order_sku( $product ): string {
+	$sku = (string) $product->get_sku( 'edit' );
+	return '' !== $sku ? $sku : '#' . $product->get_id();
+}
+
 function hfc_fast_order_short_name( $product ) {
-	$parent = $product->is_type( 'variation' ) ? wc_get_product( $product->get_parent_id() ) : $product;
-	$parent = $parent ? $parent : $product;
-	$brand  = '';
-	foreach ( array( 'product_brand', 'pa_brand', 'pa_brands' ) as $taxonomy ) {
-		if ( taxonomy_exists( $taxonomy ) ) {
-			$names = wp_get_post_terms( $parent->get_id(), $taxonomy, array( 'fields' => 'names' ) );
-			if ( $names && ! is_wp_error( $names ) ) {
-				$brand = $names[0];
+	$brand = hfc_fast_order_attr_value( $product, array( 'brand', 'brands', 'product-brand' ) );
+	if ( '' === $brand && ! $product->is_type( 'variation' ) ) {
+		foreach ( array( 'product_brand', 'pa_brand', 'pa_brands' ) as $taxonomy ) {
+			if ( ! taxonomy_exists( $taxonomy ) ) {
+				continue;
+			}
+			$terms = wc_get_product_terms( $product->get_id(), $taxonomy, array( 'fields' => 'names' ) );
+			if ( $terms ) {
+				$brand = (string) $terms[0];
 				break;
 			}
 		}
 	}
-	$brand   = $brand ? $brand : hfc_fast_order_attr_value( $product, $parent, array( 'brand', 'brands' ) );
-	$keyword = '';
-	if ( taxonomy_exists( 'product_tag' ) ) {
-		$tags = wp_get_post_terms( $parent->get_id(), 'product_tag', array( 'fields' => 'names' ) );
-		if ( $tags && ! is_wp_error( $tags ) ) {
-			$keyword = $tags[0];
-		}
-	}
-	if ( ! $keyword ) {
-		$keyword = hfc_fast_order_attr_value( $product, $parent, array( 'keyword', 'keywords', 'feature' ) );
-	}
-	$parts   = array( $brand );
-	if ( $keyword && 0 !== strcasecmp( $keyword, $brand ) ) {
-		$parts[] = $keyword;
-	}
-	$has_led = preg_match( '/\bLED\b/i', $parent->get_name() . ' ' . $product->get_name() ) || hfc_fast_order_attr_value( $product, $parent, array( 'led' ) );
-	if ( $has_led ) {
-		$parts[] = 'LED';
-	}
-	if ( $product->is_type( 'variation' ) ) {
-		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'motor-finish', 'finish' ) );
-		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'blade-colour', 'blade-color', 'blade-finish', 'colour', 'color' ) );
-		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'fan-size', 'size' ) );
-	}
-	$parts = array_filter( $parts, 'strlen' );
-	$sku   = $product->get_sku();
-	$sku   = $sku ? $sku : '#' . $product->get_id();
+	$model = hfc_fast_order_attr_value( $product, array( 'model', 'models', 'fan-model' ) );
+	$parts = array( $brand, $model );
+	$parts[] = hfc_fast_order_attr_value( $product, array( 'fan-size', 'size' ) );
+	$parts[] = hfc_fast_order_attr_value( $product, array( 'motor-finish', 'motor-colour', 'motor-color' ) );
+	$parts[] = hfc_fast_order_attr_value( $product, array( 'blades-finish', 'blades-colour', 'blades-color', 'blade-finish', 'blade-colour', 'blade-color' ) );
+	$parts   = array_values( array_filter( $parts, 'strlen' ) );
+	$sku     = hfc_fast_order_sku( $product );
 	return html_entity_decode( wp_strip_all_tags( $sku . ( $parts ? ' - ' . implode( ', ', $parts ) : '' ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
 }
 
@@ -190,7 +173,7 @@ function hfc_fast_order_details( $product ) {
 	return array(
 		'image'        => wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) ? wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) : wc_placeholder_img_src( 'thumbnail' ),
 		'edit'         => get_edit_post_link( $edit_id, 'raw' ),
-		'sku'          => $product->get_sku(),
+		'sku'          => hfc_fast_order_sku( $product ),
 		'variation_id' => $product->is_type( 'variation' ) ? $product->get_id() : 0,
 		'attrs'        => $attrs,
 	);
@@ -405,6 +388,7 @@ function hfc_fast_order_parse( $strict ) {
 	}
 	$raw_items = isset( $_POST['items'] ) && is_array( $_POST['items'] ) ? wp_unslash( $_POST['items'] ) : array();
 	$raw_discounts = isset( $_POST['item_discounts'] ) && is_array( $_POST['item_discounts'] ) ? wp_unslash( $_POST['item_discounts'] ) : array();
+	$raw_discount_types = isset( $_POST['item_discount_types'] ) && is_array( $_POST['item_discount_types'] ) ? wp_unslash( $_POST['item_discount_types'] ) : array();
 	$raw_custom = isset( $_POST['custom'] ) && is_array( $_POST['custom'] ) ? wp_unslash( $_POST['custom'] ) : array();
 	if ( ( ! $raw_items && ! $raw_custom ) || count( $raw_items ) > 100 || count( $raw_custom ) > 50 ) {
 		throw new Exception( 'Please add at least one product, custom product or fee.' );
@@ -419,8 +403,12 @@ function hfc_fast_order_parse( $strict ) {
 		$amount = isset( $line['amount'] ) && is_string( $line['amount'] ) ? $line['amount'] : '';
 		$qty    = isset( $line['qty'] ) && is_string( $line['qty'] ) ? $line['qty'] : '1';
 		$discount = isset( $line['discount'] ) && is_string( $line['discount'] ) && '' !== $line['discount'] ? $line['discount'] : '0';
-		if ( '' === $name || strlen( $name ) > 200 || ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $amount ) || (float) $amount <= 0 || ! ctype_digit( $qty ) || (int) $qty < 1 || (int) $qty > 10000 || ! preg_match( '/^\d{1,3}(?:\.\d{1,2})?$/', $discount ) || (float) $discount > 100 ) {
+		$discount_type = isset( $line['discount_type'] ) && 'percent' === $line['discount_type'] ? 'percent' : 'fixed';
+		if ( '' === $name || strlen( $name ) > 200 || ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $amount ) || (float) $amount <= 0 || ! ctype_digit( $qty ) || (int) $qty < 1 || (int) $qty > 10000 || ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $discount ) || ( 'percent' === $discount_type && (float) $discount > 100 ) ) {
 			throw new Exception( 'A custom product or fee needs a name, a positive amount and a valid quantity.' );
+		}
+		if ( 'product' === $type && 'fixed' === $discount_type && (float) $discount > (float) $amount * (int) $qty ) {
+			throw new Exception( 'A fixed discount cannot exceed the custom product line total.' );
 		}
 		$custom[ (int) $index ] = array(
 			'type'    => $type,
@@ -429,6 +417,7 @@ function hfc_fast_order_parse( $strict ) {
 			'qty'     => 'fee' === $type ? 1 : (int) $qty,
 			'taxable' => ! empty( $line['taxable'] ),
 			'discount' => 'fee' === $type ? 0.0 : (float) $discount,
+			'discount_type' => $discount_type,
 		);
 	}
 	$items      = array();
@@ -440,15 +429,16 @@ function hfc_fast_order_parse( $strict ) {
 		$product  = hfc_fast_order_product( (int) $id );
 		$quantity = (int) $quantity;
 		$discount = isset( $raw_discounts[ $id ] ) && is_string( $raw_discounts[ $id ] ) && '' !== $raw_discounts[ $id ] ? $raw_discounts[ $id ] : '0';
-		if ( ! preg_match( '/^\d{1,3}(?:\.\d{1,2})?$/', $discount ) || (float) $discount > 100 ) {
-			throw new Exception( 'A product discount must be between 0 and 100 percent.' );
+		$discount_type = isset( $raw_discount_types[ $id ] ) && 'percent' === $raw_discount_types[ $id ] ? 'percent' : 'fixed';
+		if ( ! preg_match( '/^\d{1,8}(?:\.\d{1,2})?$/', $discount ) || ( 'percent' === $discount_type && (float) $discount > 100 ) ) {
+			throw new Exception( 'A product percentage discount cannot exceed 100.' );
 		}
 		if ( ! $product || ! $product->has_enough_stock( $quantity ) || ( $product->is_sold_individually() && 1 !== $quantity ) ) {
 			throw new Exception( 'A product is unavailable or the requested quantity cannot be purchased.' );
 		}
 		$stock_id                = $product->get_stock_managed_by_id();
 		$quantities[ $stock_id ] = ( isset( $quantities[ $stock_id ] ) ? $quantities[ $stock_id ] : 0 ) + $quantity;
-		$items[]                 = array( $product, $quantity, (float) $discount );
+		$items[]                 = array( $product, $quantity, (float) $discount, $discount_type );
 	}
 	foreach ( $items as $item ) {
 		$product = $item[0];
@@ -559,7 +549,14 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 		}
 		if ( $item[2] > 0 ) {
 			$order_item = $order->get_item( $item_id );
-			$order_item->set_total( wc_format_decimal( (float) $order_item->get_subtotal() * ( 1 - $item[2] / 100 ) ) );
+			$subtotal   = (float) $order_item->get_subtotal();
+			if ( 'fixed' === $item[3] && $item[2] > $subtotal ) {
+				throw new Exception( 'A fixed discount cannot exceed the product line total.' );
+			}
+			$discount = 'percent' === $item[3] ? $subtotal * $item[2] / 100 : $item[2];
+			$total = $subtotal - $discount;
+			$order_item->set_total( wc_format_decimal( $total ) );
+			$order_item->add_meta_data( '_hfc_line_discount', wc_format_decimal( $discount ) );
 		}
 	}
 	foreach ( $data['custom'] as $index => $line ) {
@@ -576,8 +573,12 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 			$product_item->set_quantity( $line['qty'] );
 			$product_item->set_tax_class( $line['taxable'] ? '' : 'zero-rate' );
 			$product_item->set_subtotal( wc_format_decimal( $line['amount'] * $line['qty'] ) );
-			$product_item->set_total( wc_format_decimal( $line['amount'] * $line['qty'] * ( 1 - $line['discount'] / 100 ) ) );
+			$subtotal = (float) $line['amount'] * $line['qty'];
+			$discount = 'percent' === $line['discount_type'] ? $subtotal * $line['discount'] / 100 : $line['discount'];
+			$total    = $subtotal - $discount;
+			$product_item->set_total( wc_format_decimal( $total ) );
 			$product_item->add_meta_data( '_hfc_custom', $index );
+			$product_item->add_meta_data( '_hfc_line_discount', wc_format_decimal( $discount ) );
 			$order->add_item( $product_item );
 		}
 	}
@@ -659,10 +660,12 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		foreach ( $order->get_items() as $line ) {
 			$qty   = max( 1, $line->get_quantity() );
 			$entry = array(
-				'price' => hfc_fast_order_money( (float) $line->get_subtotal() / $qty ),
-				'total' => hfc_fast_order_money( $line->get_total() ),
-				'tax'   => hfc_fast_order_money( $line->get_total_tax() ),
-				'gross' => hfc_fast_order_money( (float) $line->get_total() + (float) $line->get_total_tax() ),
+				'price'    => hfc_fast_order_money( (float) $line->get_subtotal() / $qty ),
+				'subtotal' => hfc_fast_order_money( $line->get_subtotal() ),
+				'discount' => hfc_fast_order_money( $line->get_meta( '_hfc_line_discount' ) ),
+				'total'    => hfc_fast_order_money( $line->get_total() ),
+				'tax'      => hfc_fast_order_money( $line->get_total_tax() ),
+				'gross'    => hfc_fast_order_money( (float) $line->get_total() + (float) $line->get_total_tax() ),
 			);
 			if ( '' !== (string) $line->get_meta( '_hfc_custom' ) ) {
 				$custom[ (int) $line->get_meta( '_hfc_custom' ) ] = $entry;
@@ -677,10 +680,12 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		foreach ( $order->get_fees() as $fee ) {
 			if ( '' !== (string) $fee->get_meta( '_hfc_custom' ) ) {
 				$entry = array(
-					'price' => hfc_fast_order_money( $fee->get_total() ),
-					'total' => hfc_fast_order_money( $fee->get_total() ),
-					'tax'   => hfc_fast_order_money( $fee->get_total_tax() ),
-					'gross' => hfc_fast_order_money( (float) $fee->get_total() + (float) $fee->get_total_tax() ),
+					'price'    => hfc_fast_order_money( $fee->get_total() ),
+					'subtotal' => hfc_fast_order_money( $fee->get_total() ),
+					'discount' => '',
+					'total'    => hfc_fast_order_money( $fee->get_total() ),
+					'tax'      => hfc_fast_order_money( $fee->get_total_tax() ),
+					'gross'    => hfc_fast_order_money( (float) $fee->get_total() + (float) $fee->get_total_tax() ),
 				);
 				$custom[ (int) $fee->get_meta( '_hfc_custom' ) ] = $entry;
 				$fees     += (float) $fee->get_total();
@@ -818,15 +823,26 @@ function hfc_fast_order_page() {
 		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
 		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:8px;border-bottom:1px solid #eee}
-		#hfc-items-table col:nth-child(2){width:75px}
+		#hfc-items-table col:nth-child(2){width:165px}
 		#hfc-items-table col:nth-child(3){width:85px}
 		#hfc-items-table col:nth-child(4){width:75px}
 		#hfc-items-table col:nth-child(5){width:105px}
-		#hfc-items-table col:nth-child(6){width:90px}
-		#hfc-items-table col:nth-child(7){width:115px}
-		#hfc-items-table col:nth-child(8){width:48px}
+		#hfc-items-table col:nth-child(6){width:105px}
+		#hfc-items-table col:nth-child(7){width:105px}
+		#hfc-items-table col:nth-child(8){width:90px}
+		#hfc-items-table col:nth-child(9){width:115px}
+		#hfc-items-table col:nth-child(10){width:48px}
 		#hfc-items-table input[type=number]{width:70px}
-		#hfc-items-table .hfc-discount-input{width:58px!important}
+		#hfc-items-table .hfc-line-discount{display:inline-flex;align-items:stretch;justify-content:flex-end;gap:6px}
+		#hfc-items-table .hfc-line-discount label{display:inline-flex;cursor:pointer}
+		#hfc-items-table .hfc-line-discount label:first-child span{border-radius:4px 0 0 4px}
+		#hfc-items-table .hfc-line-discount label:nth-child(2){margin-left:-6px}
+		#hfc-items-table .hfc-line-discount label:nth-child(2) span{border-radius:0 4px 4px 0}
+		#hfc-items-table .hfc-line-discount label input{position:absolute;opacity:0;pointer-events:none}
+		#hfc-items-table .hfc-line-discount label span{display:inline-flex;min-width:34px;height:30px;align-items:center;justify-content:center;border:1px solid #8c8f94;background:#fff;color:#2271b1;font-weight:600}
+		#hfc-items-table .hfc-line-discount label input:checked+span{border-color:#2271b1;background:#2271b1;color:#fff}
+		#hfc-items-table .hfc-line-discount label input:focus-visible+span{outline:2px solid #72aee6;outline-offset:1px}
+		#hfc-items-table .hfc-discount-input{width:76px!important;height:30px}
 		#hfc-items-table .hfc-line-gross{color:#646970;background:#f0f0f1}
 		#hfc-items-table .hfc-remove-line{width:28px;min-width:28px;padding:0!important;font-size:18px;line-height:26px;text-align:center}
 		.hfc-custom-line{display:flex;align-items:center;gap:12px}
@@ -919,19 +935,19 @@ function hfc_fast_order_page() {
 				</div>
 				<div id="hfc-order-column">
 				<table id="hfc-items-table">
-					<colgroup><col><col><col><col><col><col><col><col></colgroup>
-					<thead><tr><th>Item</th><th>Discount</th><th>Price</th><th>Qty</th><th>Total</th><th>VAT</th><th>Total inc</th><th></th></tr></thead>
-					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="8">No products added.</td></tr></tbody>
+					<colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>
+					<thead><tr><th>Item</th><th>Line discount</th><th>Price</th><th>Qty</th><th>Total before discount</th><th>Discount amount</th><th>Net after discount</th><th>VAT</th><th>Total inc</th><th></th></tr></thead>
+					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="10">No products added.</td></tr></tbody>
 					<tfoot>
-						<tr><th colspan="4"><label for="hfc-coupons">Coupons</label> <input id="hfc-coupons" type="text" name="coupons" placeholder="Code(s), comma separated"><div id="hfc-coupon-notices" class="hfc-notice" aria-live="polite"></div></th><td id="hfc-coupon"></td><td id="hfc-coupon-tax"></td><td id="hfc-coupon-inc"></td><td></td></tr>
-						<tr><th colspan="4"><div id="hfc-discount-controls"><span>Discount</span><label><input type="radio" name="discount_type" value="fixed" checked> Amount</label><label><input type="radio" name="discount_type" value="percent"> %</label><input type="number" name="discount_amount" min="0" step="0.01" value="" aria-label="Discount amount"></div></th><td id="hfc-discount"></td><td id="hfc-discount-tax"></td><td id="hfc-discount-inc"></td><td></td></tr>
+						<tr><th colspan="4"><label for="hfc-coupons">Coupons</label> <input id="hfc-coupons" type="text" name="coupons" placeholder="Code(s), comma separated"><div id="hfc-coupon-notices" class="hfc-notice" aria-live="polite"></div></th><td></td><td id="hfc-coupon"></td><td></td><td id="hfc-coupon-tax"></td><td id="hfc-coupon-inc"></td><td></td></tr>
+						<tr><th colspan="4"><div id="hfc-discount-controls"><span>Discount</span><label><input type="radio" name="discount_type" value="fixed" checked> Amount</label><label><input type="radio" name="discount_type" value="percent"> %</label><input type="number" name="discount_amount" min="0" step="0.01" value="" aria-label="Discount amount"></div></th><td></td><td id="hfc-discount"></td><td></td><td id="hfc-discount-tax"></td><td id="hfc-discount-inc"></td><td></td></tr>
 						<tr><th colspan="4" id="hfc-rates">
 							<strong>Shipping options</strong>
 							<div id="hfc-ship-info"></div>
 							<label><input type="radio" name="shipping_choice" value="none"> No shipping charge</label>
 							<span id="hfc-rate-list"></span>
 							<label class="hfc-manual-shipping"><input type="radio" name="shipping_choice" value="manual"><span>Custom amount (ex tax)</span><input type="number" name="shipping_manual" min="0" step="0.01" value=""></label>
-						</th><td id="hfc-shipping"></td><td id="hfc-shipping-tax"></td><td id="hfc-shipping-inc"></td><td></td></tr>
+						</th><td></td><td id="hfc-shipping"></td><td></td><td id="hfc-shipping-tax"></td><td id="hfc-shipping-inc"></td><td></td></tr>
 					</tfoot>
 				</table>
 				<div id="hfc-summary">
@@ -1011,7 +1027,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.57', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.61', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

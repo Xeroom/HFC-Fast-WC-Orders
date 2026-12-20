@@ -36,6 +36,38 @@
 		document.getElementById(id).textContent = text;
 	}
 
+	function lineDiscountControl(inputName, typeName, label) {
+		const control = document.createElement('div');
+		control.className = 'hfc-line-discount';
+		['fixed', 'percent'].forEach(function (type) {
+			const option = document.createElement('label');
+			const radio = document.createElement('input');
+			radio.type = 'radio';
+			radio.name = typeName;
+			radio.value = type;
+			radio.checked = type === 'fixed';
+			const text = document.createElement('span');
+			text.textContent = type === 'fixed' ? '£' : '%';
+			option.append(radio, text);
+			control.appendChild(option);
+		});
+		const discount = document.createElement('input');
+		discount.type = 'number';
+		discount.className = 'hfc-discount-input';
+		discount.name = inputName;
+		discount.min = '0';
+		discount.max = '';
+		discount.step = '0.01';
+		discount.value = '0';
+		discount.setAttribute('aria-label', 'Discount for ' + label);
+		control.appendChild(discount);
+		control.addEventListener('change', function () {
+			const type = control.querySelector('input[type="radio"]:checked').value;
+			discount.max = type === 'percent' ? '100' : '';
+		});
+		return control;
+	}
+
 	function addProduct(product) {
 		const existing = document.getElementById('hfc-item-' + product.id);
 		if (existing) {
@@ -80,16 +112,11 @@
 		wrap.append(image, info);
 		name.appendChild(wrap);
 		const discountCell = document.createElement('td');
-		const discount = document.createElement('input');
-		discount.type = 'number';
-		discount.className = 'hfc-discount-input';
-		discount.name = 'item_discounts[' + product.id + ']';
-		discount.min = '0';
-		discount.max = '100';
-		discount.step = '0.01';
-		discount.value = '0';
-		discount.setAttribute('aria-label', 'Percentage discount for ' + (product.full || product.name));
-		discountCell.append(discount, ' %');
+		discountCell.appendChild(lineDiscountControl(
+			'item_discounts[' + product.id + ']',
+			'item_discount_types[' + product.id + ']',
+			product.full || product.name
+		));
 		const price = document.createElement('td');
 		price.className = 'hfc-price';
 		price.textContent = product.price;
@@ -104,15 +131,21 @@
 		quantity.required = true;
 		quantity.setAttribute('aria-label', 'Quantity for ' + (product.full || product.name));
 		qtyCell.append('× ', quantity);
-		const total = document.createElement('td');
-		total.className = 'hfc-line-total';
-		total.textContent = '—';
 		const vat = document.createElement('td');
 		vat.className = 'hfc-line-tax';
 		vat.textContent = '—';
 		const gross = document.createElement('td');
 		gross.className = 'hfc-line-gross';
 		gross.textContent = '—';
+		const discountAmount = document.createElement('td');
+		discountAmount.className = 'hfc-line-discount-amount';
+		discountAmount.textContent = '—';
+		const net = document.createElement('td');
+		net.className = 'hfc-line-net';
+		net.textContent = '—';
+		const subtotal = document.createElement('td');
+		subtotal.className = 'hfc-line-subtotal';
+		subtotal.textContent = '—';
 		const removeCell = document.createElement('td');
 		const remove = document.createElement('button');
 		remove.type = 'button';
@@ -125,7 +158,7 @@
 			schedulePreview(0);
 		});
 		removeCell.appendChild(remove);
-		row.append(name, discountCell, price, qtyCell, total, vat, gross, removeCell);
+		row.append(name, discountCell, price, qtyCell, subtotal, discountAmount, net, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		schedulePreview(0);
@@ -176,7 +209,9 @@
 			const row = document.getElementById('hfc-custom-' + index);
 			if (!row) return;
 			row.querySelector('.hfc-price').textContent = data.custom[index].price;
-			row.querySelector('.hfc-line-total').textContent = data.custom[index].total;
+			row.querySelector('.hfc-line-subtotal').textContent = data.custom[index].subtotal;
+			row.querySelector('.hfc-line-discount-amount').textContent = data.custom[index].discount;
+			row.querySelector('.hfc-line-net').textContent = data.custom[index].total;
 			row.querySelector('.hfc-line-tax').textContent = data.custom[index].tax;
 			row.querySelector('.hfc-line-gross').textContent = data.custom[index].gross;
 		});
@@ -184,7 +219,9 @@
 			const row = document.getElementById('hfc-item-' + line.id);
 			if (!row) return;
 			row.querySelector('.hfc-price').textContent = line.price;
-			row.querySelector('.hfc-line-total').textContent = line.total;
+			row.querySelector('.hfc-line-subtotal').textContent = line.subtotal;
+			row.querySelector('.hfc-line-discount-amount').textContent = line.discount;
+			row.querySelector('.hfc-line-net').textContent = line.total;
 			row.querySelector('.hfc-line-tax').textContent = line.tax;
 			row.querySelector('.hfc-line-gross').textContent = line.gross;
 		});
@@ -358,9 +395,22 @@
 	const customerId = document.getElementById('hfc-customer-id');
 	const customerSelected = document.getElementById('hfc-customer-selected');
 	const fields = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'address_2', 'city', 'postcode', 'country', 'state'];
+	const shippingFields = ['ship_first_name', 'ship_last_name', 'ship_address_1', 'ship_address_2', 'ship_city', 'ship_postcode', 'ship_state', 'ship_country'];
 	let customerTimer;
 	let customerSequence = 0;
 	const customerCache = new Map();
+
+	function resetField(name) {
+		const field = form.elements[name];
+		if (!field) return;
+		if (field instanceof HTMLSelectElement) {
+			Array.from(field.options).forEach(function (option) {
+				option.selected = option.defaultSelected;
+			});
+			return;
+		}
+		field.value = '';
+	}
 
 	function loadCustomer(customer) {
 		customerId.value = String(customer.id);
@@ -450,6 +500,16 @@
 		customerSelected.textContent = 'Guest customer';
 		customerResults.replaceChildren();
 		customerSearch.value = '';
+		fields.concat(shippingFields).forEach(resetField);
+		document.getElementById('hfc-ship-different').checked = false;
+		document.getElementById('hfc-ship-fields').hidden = true;
+		clearTimeout(postcodeTimer);
+		postcodeSequence++;
+		postcodeAddresses = [];
+		postcodeResults.replaceChildren();
+		postcodeResults.hidden = true;
+		postcodeStatus.textContent = '';
+		schedulePreview();
 	});
 
 	const postcodeInput = document.getElementById('hfc-postcode');
@@ -673,16 +733,7 @@
 		const price = document.createElement('td');
 		const discountCell = document.createElement('td');
 		if (type !== 'fee') {
-			const discount = document.createElement('input');
-			discount.type = 'number';
-			discount.className = 'hfc-discount-input';
-			discount.name = prefix + '[discount]';
-			discount.min = '0';
-			discount.max = '100';
-			discount.step = '0.01';
-			discount.value = '0';
-			discount.setAttribute('aria-label', 'Percentage discount for ' + name);
-			discountCell.append(discount, ' %');
+			discountCell.appendChild(lineDiscountControl(prefix + '[discount]', prefix + '[discount_type]', name));
 		}
 		price.className = 'hfc-price';
 		price.textContent = amount;
@@ -705,15 +756,21 @@
 			quantity.setAttribute('aria-label', 'Quantity for ' + name);
 			qtyCell.append('× ', quantity);
 		}
-		const total = document.createElement('td');
-		total.className = 'hfc-line-total';
-		total.textContent = '—';
 		const vat = document.createElement('td');
 		vat.className = 'hfc-line-tax';
 		vat.textContent = '—';
 		const gross = document.createElement('td');
 		gross.className = 'hfc-line-gross';
 		gross.textContent = '—';
+		const discountAmount = document.createElement('td');
+		discountAmount.className = 'hfc-line-discount-amount';
+		discountAmount.textContent = '—';
+		const net = document.createElement('td');
+		net.className = 'hfc-line-net';
+		net.textContent = '—';
+		const subtotal = document.createElement('td');
+		subtotal.className = 'hfc-line-subtotal';
+		subtotal.textContent = '—';
 		const removeCell = document.createElement('td');
 		const remove = document.createElement('button');
 		remove.type = 'button';
@@ -726,7 +783,7 @@
 			schedulePreview(0);
 		});
 		removeCell.appendChild(remove);
-		row.append(nameCell, discountCell, price, qtyCell, total, vat, gross, removeCell);
+		row.append(nameCell, discountCell, price, qtyCell, subtotal, discountAmount, net, vat, gross, removeCell);
 		items.appendChild(row);
 		empty.hidden = true;
 		document.getElementById('hfc-custom-name').value = '';
