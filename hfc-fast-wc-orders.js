@@ -360,6 +360,7 @@
 	const fields = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'address_2', 'city', 'postcode', 'country', 'state'];
 	let customerTimer;
 	let customerSequence = 0;
+	const customerCache = new Map();
 
 	function loadCustomer(customer) {
 		customerId.value = String(customer.id);
@@ -373,6 +374,23 @@
 		schedulePreview();
 	}
 
+	function renderCustomers(customers) {
+		customerResults.replaceChildren();
+		if (!customers.length) {
+			customerResults.textContent = 'No customers found.';
+			return;
+		}
+		customers.forEach(function (customer) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'button';
+			button.setAttribute('role', 'option');
+			button.textContent = customer.label;
+			button.addEventListener('click', function () { loadCustomer(customer); });
+			customerResults.appendChild(button);
+		});
+	}
+
 	function searchCustomers() {
 		const current = ++customerSequence;
 		const term = customerSearch.value.trim();
@@ -380,27 +398,18 @@
 			customerResults.replaceChildren();
 			return;
 		}
+		const cacheKey = term.toLowerCase();
+		if (customerCache.has(cacheKey)) {
+			renderCustomers(customerCache.get(cacheKey));
+			return;
+		}
 		customerResults.textContent = 'Searching…';
 		get('hfc_fast_order_customers', term)
 			.then(function (response) {
 				if (current !== customerSequence) return;
 				if (!response.success) throw new Error('Search failed');
-				customerResults.replaceChildren();
-				if (!response.data.length) {
-					customerResults.textContent = 'No customers found.';
-					return;
-				}
-				response.data.forEach(function (customer) {
-					const button = document.createElement('button');
-					button.type = 'button';
-					button.className = 'button';
-					button.setAttribute('role', 'option');
-					button.textContent = customer.label;
-					button.addEventListener('click', function () {
-						loadCustomer(customer);
-					});
-					customerResults.appendChild(button);
-				});
+				customerCache.set(cacheKey, response.data);
+				renderCustomers(response.data);
 			})
 			.catch(function () {
 				if (current === customerSequence) customerResults.textContent = 'Unable to search customers.';
@@ -410,7 +419,8 @@
 	customerSearch.addEventListener('input', function () {
 		clearTimeout(customerTimer);
 		customerSequence++;
-		customerTimer = setTimeout(searchCustomers, 150);
+		customerResults.textContent = customerSearch.value.trim() ? 'Searching…' : '';
+		customerTimer = setTimeout(searchCustomers, 75);
 	});
 
 	customerSearch.addEventListener('keydown', function (event) {
@@ -454,12 +464,21 @@
 	function renderPostcodeAddresses(addresses) {
 		postcodeAddresses = addresses;
 		postcodeResults.replaceChildren();
-		postcodeAddresses.forEach(function (address) {
+		const selectedNumber = Number((postcodeInput.value.match(/,\s*(\d+)\s*$/) || [])[1] || 0);
+		postcodeAddresses.forEach(function (address, index) {
 			const button = document.createElement('button');
 			button.type = 'button';
 			button.className = 'button';
 			button.setAttribute('role', 'option');
 			button.textContent = address.label;
+			if (selectedNumber === index + 1) {
+				button.classList.add('is-selected');
+				button.setAttribute('aria-selected', 'true');
+				setTimeout(function () {
+					button.focus();
+					button.scrollIntoView({ block: 'nearest' });
+				}, 0);
+			}
 			button.addEventListener('click', function () {
 				form.elements.address_1.value = address.address_1;
 				form.elements.address_2.value = address.address_2;
@@ -494,7 +513,8 @@
 	}
 
 	function lookupPostcode() {
-		const postcode = postcodeInput.value.trim();
+		const match = postcodeInput.value.trim().match(/^([^,]+?)(?:,\s*(\d+))?$/);
+		const postcode = match ? match[1].trim() : '';
 		if (!postcode) {
 			postcodeStatus.textContent = 'Enter a postcode.';
 			postcodeResults.hidden = true;
@@ -537,7 +557,8 @@
 		postcodeResults.hidden = true;
 		if (postcodeInput.value.trim()) postcodeStatus.textContent = 'Searching…';
 		else postcodeStatus.textContent = '';
-		const postcode = postcodeInput.value.replace(/\s+/g, '').toUpperCase();
+		const value = postcodeInput.value.match(/^([^,]+?)(?:,\s*\d*)?$/);
+		const postcode = value ? value[1].replace(/\s+/g, '').toUpperCase() : '';
 		if (!/^(?:GIR0AA|[A-Z]{1,2}\d[A-Z\d]?\d[A-Z]{2})$/.test(postcode)) return;
 		postcodeTimer = setTimeout(lookupPostcode, 100);
 	});
