@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.118
+ * Version: 1.3.120
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -350,6 +350,7 @@ function hfc_fast_order_details( $product ) {
 		'edit'         => get_edit_post_link( $edit_id, 'raw' ),
 		'sku'          => hfc_fast_order_sku( $product ),
 		'variation_id' => $product->is_type( 'variation' ) ? $product->get_id() : 0,
+		'family_id'    => $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id(),
 		'attrs'        => $attrs,
 		'categories'   => array_values( array_map(
 			static fn( $category ): string => strtolower( (string) preg_replace( '/[^a-z0-9]+/i', ' ', (string) $category ) ),
@@ -427,7 +428,7 @@ function hfc_fast_order_search_categories_match( array $data, string $term ): bo
 	$rules = array(
 		'drop rod' => '/\bdrop\s+rod(?:s)?\b/',
 		'wall fan' => '/\bwall\s+fan(?:s)?\b/',
-		'hugger' => '/\bhugger\s+fan(?:s)?\b/',
+		'hugger' => '/\b(?:flush\s*\/\s*)?hugger(?:\s+fan)?(?:s)?\b/',
 		'control'  => '/\bcontrol(?:s)?\b/',
 		'fan'      => '/\bfan(?:s)?\b/',
 	);
@@ -596,7 +597,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v14_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v15_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -617,6 +618,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	}
 	$results = array();
 	$matched_family_keys = array();
+	$matched_family_ids  = array();
 	foreach ( $candidates as $data ) {
 		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
@@ -628,13 +630,20 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 			if ( '' !== $family_key ) {
 				$matched_family_keys[ $family_key ] = true;
 			}
+			$family_id = absint( $data['family_id'] ?? 0 );
+			if ( $family_id ) {
+				$matched_family_ids[ $family_id ] = true;
+			}
 		}
 	}
 	$seen_ids = array_fill_keys( array_map( 'absint', array_column( $results, 'id' ) ), true );
 	foreach ( $candidates as $data ) {
 		$id = absint( $data['id'] ?? 0 );
 		$family_key = hfc_fast_order_sku_family_key( $data );
-		if ( isset( $seen_ids[ $id ] ) || '' === $family_key || ! isset( $matched_family_keys[ $family_key ] ) ) {
+		$family_id = absint( $data['family_id'] ?? 0 );
+		$sku_family_matches = '' !== $family_key && isset( $matched_family_keys[ $family_key ] );
+		$product_family_matches = 0 !== $family_id && isset( $matched_family_ids[ $family_id ] );
+		if ( isset( $seen_ids[ $id ] ) || ( ! $sku_family_matches && ! $product_family_matches ) ) {
 			continue;
 		}
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
@@ -1449,7 +1458,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.118', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.120', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
