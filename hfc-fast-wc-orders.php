@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.65
+ * Version: 1.3.66
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -109,8 +109,14 @@ function hfc_fast_order_product( $id ) {
 
 function hfc_fast_order_attr_value( $product, $keys ) {
 	$attributes = $product->get_attributes();
+	if ( $product->is_type( 'variation' ) ) {
+		foreach ( $product->get_variation_attributes() as $name => $value ) {
+			$attributes[ str_replace( 'attribute_', '', $name ) ] = $value;
+		}
+	}
 	foreach ( $attributes as $name => $value ) {
 		$slug = sanitize_title( str_replace( 'pa_', '', is_object( $value ) ? $value->get_name() : $name ) );
+		$keys = array_map( 'sanitize_title', $keys );
 		if ( ! in_array( $slug, $keys, true ) ) {
 			continue;
 		}
@@ -174,9 +180,9 @@ function hfc_fast_order_short_name( $product ) {
 		$model = hfc_fast_order_product_term( $product, array( 'pa_model', 'pa_fan-model' ) );
 	}
 	$parts = array( $brand, $model );
-	$parts[] = hfc_fast_order_attr_value( $product, array( 'fan-size', 'size' ) );
-	$parts[] = hfc_fast_order_attr_value( $product, array( 'motor-finish', 'motor-colour', 'motor-color' ) );
-	$parts[] = hfc_fast_order_attr_value( $product, array( 'blades-finish', 'blades-colour', 'blades-color', 'blade-finish', 'blade-colour', 'blade-color' ) );
+	$parts[] = hfc_fast_order_attr_value( $product, array( 'fan-size', 'size', 'diameter', 'blade-span' ) );
+	$parts[] = hfc_fast_order_attr_value( $product, array( 'motor-finish', 'motor-colour', 'motor-color', 'motor', 'finish', 'body-finish' ) );
+	$parts[] = hfc_fast_order_attr_value( $product, array( 'blades-finish', 'blades-colour', 'blades-color', 'blade-finish', 'blade-colour', 'blade-color', 'blades', 'blade-finish-colour' ) );
 	$parts   = array_values( array_filter( $parts, 'strlen' ) );
 	$sku     = hfc_fast_order_sku( $product );
 	return html_entity_decode( wp_strip_all_tags( $sku . ( $parts ? ' - ' . implode( ', ', $parts ) : '' ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
@@ -1070,7 +1076,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.65', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.66', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
