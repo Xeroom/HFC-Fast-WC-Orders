@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.93
+ * Version: 1.3.94
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -319,12 +319,19 @@ function hfc_fast_order_details( $product ) {
 		$attrs[] = array( 'label' => wc_attribute_label( $name ), 'value' => html_entity_decode( wp_strip_all_tags( $value ), ENT_QUOTES, get_bloginfo( 'charset' ) ) );
 	}
 	$edit_id = $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id();
+	$categories = taxonomy_exists( 'product_cat' )
+		? wc_get_product_terms( $edit_id, 'product_cat', array( 'fields' => 'names' ) )
+		: array();
 	return array(
 		'image'        => wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) ? wp_get_attachment_image_url( $product->get_image_id(), 'thumbnail' ) : wc_placeholder_img_src( 'thumbnail' ),
 		'edit'         => get_edit_post_link( $edit_id, 'raw' ),
 		'sku'          => hfc_fast_order_sku( $product ),
 		'variation_id' => $product->is_type( 'variation' ) ? $product->get_id() : 0,
 		'attrs'        => $attrs,
+		'categories'   => array_values( array_map(
+			static fn( $category ): string => strtolower( (string) preg_replace( '/[^a-z0-9]+/i', ' ', (string) $category ) ),
+			is_array( $categories ) ? $categories : array()
+		) ),
 	);
 }
 
@@ -378,6 +385,23 @@ function hfc_fast_order_search_data_matches( array $data, string $term ): bool {
 		$name_match = 1 === preg_match( '/\b' . preg_quote( $search_term, '/' ) . '\b/i', $searchable );
 		$sku_match  = '' !== $search_term && false !== strpos( $sku, $search_term );
 		if ( ! $name_match && ! $sku_match ) {
+			return false;
+		}
+	}
+	return true;
+}
+
+function hfc_fast_order_search_categories_match( array $data, string $term ): bool {
+	$categories = array_values( array_filter( array_map( 'strval', $data['categories'] ?? array() ) ) );
+	$category_text = implode( ' ', $categories );
+	$rules = array(
+		'drop rod' => '/\bdrop\s+rod(?:s)?\b/',
+		'wall fan' => '/\bwall\s+fan(?:s)?\b/',
+		'control'  => '/\bcontrol(?:s)?\b/',
+		'fan'      => '/\bfan(?:s)?\b/',
+	);
+	foreach ( $rules as $phrase => $pattern ) {
+		if ( preg_match( '/(?:^|\s)' . preg_quote( $phrase, '/' ) . '(?:\s|$)/i', $term ) && 1 !== preg_match( $pattern, $category_text ) ) {
 			return false;
 		}
 	}
@@ -535,7 +559,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v6_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v7_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -565,7 +589,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 			$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 			$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
 			$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
-			if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) ) {
+			if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) && hfc_fast_order_search_categories_match( $data, $term ) ) {
 				$results[] = $data;
 			}
 		}
@@ -1365,7 +1389,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.93', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.94', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
