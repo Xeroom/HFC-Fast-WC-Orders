@@ -12,6 +12,7 @@
 	let previewTimer;
 	let previewSequence = 0;
 	let shippingChoiceTouched = false;
+	let nonLedOnly = false;
 
 	function post(action, body) {
 		body.set('action', action);
@@ -23,8 +24,11 @@
 			});
 	}
 
-	function get(action, term) {
+	function get(action, term, extra) {
 		const params = new URLSearchParams({ action: action, nonce: hfcFastOrder.nonce, term: term });
+		Object.entries(extra || {}).forEach(function (entry) {
+			params.set(entry[0], entry[1]);
+		});
 		return fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
 			.then(function (response) {
 				if (!response.ok) throw new Error('Request failed');
@@ -167,7 +171,7 @@
 	function loadProducts() {
 		const current = ++sequence;
 		status.textContent = 'Loading products…';
-		get('hfc_fast_order_products', search.value.trim())
+		get('hfc_fast_order_products', search.value.trim(), { non_led: nonLedOnly ? '1' : '0' })
 			.then(function (response) {
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
@@ -330,14 +334,23 @@
 	}
 
 	search.addEventListener('input', function () {
+		if (/\bLED\b/i.test(search.value) && !/\bNon-LED\b/i.test(search.value)) setNonLedOnly(false);
 		clearTimeout(timer);
 		sequence++;
 		timer = setTimeout(loadProducts, 250);
 	});
 
+	const nonLedButton = document.querySelector('[data-hfc-non-led]');
+
+	function setNonLedOnly(enabled) {
+		nonLedOnly = enabled;
+		nonLedButton.setAttribute('aria-pressed', enabled ? 'true' : 'false');
+	}
+
 	document.getElementById('hfc-search-clear').addEventListener('click', function () {
 		clearTimeout(timer);
 		search.value = '';
+		setNonLedOnly(false);
 		sequence++;
 		loadProducts();
 		search.focus();
@@ -346,6 +359,7 @@
 	document.querySelectorAll('[data-hfc-search-term]').forEach(function (button) {
 		button.addEventListener('click', function () {
 			const term = button.dataset.hfcSearchTerm;
+			if (term.toLowerCase() === 'led') setNonLedOnly(false);
 			const current = search.value.trim();
 			const paddedQuery = ' ' + current.toLowerCase() + ' ';
 			if (!paddedQuery.includes(' ' + term.toLowerCase() + ' ')) {
@@ -354,6 +368,13 @@
 			}
 			search.focus();
 		});
+	});
+
+	nonLedButton.addEventListener('click', function () {
+		search.value = search.value.replace(/\bLED\b/ig, '').replace(/\s+/g, ' ').trim();
+		setNonLedOnly(true);
+		search.dispatchEvent(new Event('input', { bubbles: true }));
+		search.focus();
 	});
 
 	search.addEventListener('keydown', function (event) {
