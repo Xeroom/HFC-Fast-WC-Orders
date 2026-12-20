@@ -414,7 +414,9 @@
 
 	document.querySelectorAll('[data-hfc-search-term]').forEach(function (button) {
 		button.addEventListener('click', function () {
-			shortcutSelections.set(button.closest('.hfc-search-shortcut-row'), button);
+			const row = button.closest('.hfc-search-shortcut-row');
+			if (shortcutSelections.get(row) === button) shortcutSelections.delete(row);
+			else shortcutSelections.set(row, button);
 			updateSearchFromShortcutSelections();
 			search.focus();
 		});

@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.94
+ * Version: 1.3.97
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -356,16 +356,23 @@ function hfc_fast_order_is_excluded_search_product( array $data ): bool {
 }
 
 function hfc_fast_order_is_led_search_product( array $data ): bool {
+	$sku = strtoupper( (string) ( $data['sku'] ?? '' ) );
+	if ( str_contains( $sku, 'NON-LED' ) || str_contains( $sku, 'NONLED' ) || str_contains( $sku, 'NLED' ) ) {
+		return false;
+	}
+	if ( ! empty( $data['variation_id'] ) && ! str_starts_with( $sku, '#' ) ) {
+		return str_contains( $sku, 'LED' );
+	}
 	$parts = array( (string) ( $data['name'] ?? '' ), (string) ( $data['full'] ?? '' ) );
 	foreach ( $data['attrs'] ?? array() as $attribute ) {
 		$parts[] = (string) ( $attribute['value'] ?? '' );
 	}
-	return 1 === preg_match( '/LED/i', (string) ( $data['sku'] ?? '' ) )
+	return str_contains( $sku, 'LED' )
 		|| 1 === preg_match( '/\bLED\b/i', implode( ' ', $parts ) );
 }
 
 function hfc_fast_order_broad_search_term( string $term ): string {
-	$modifiers = implode( '|', array( '12', '30', '36', '40', '42', '48', '52', '60', '72', 'Black', 'Chrome', 'White', 'Grey', 'Brass', 'Bronze', 'Walnut', 'Oak', 'Light wood', 'LED' ) );
+	$modifiers = implode( '|', array( '12', '24', '30', '36', '40', '42', '48', '52', '60', '72', 'Black', 'Chrome', 'White', 'Grey', 'Brass', 'Bronze', 'Walnut', 'Oak', 'Light wood', 'LED' ) );
 	$broad     = preg_replace( '/\b(' . $modifiers . ')(?:"|inch)?(?=\s|$)/iu', ' ', $term );
 	return trim( (string) preg_replace( '/\s+/', ' ', (string) $broad ) );
 }
@@ -559,7 +566,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v7_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v8_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -1243,6 +1250,7 @@ function hfc_fast_order_page() {
 						</div>
 						<div class="hfc-search-shortcut-row">
 							<button type="button" class="button button-small" data-hfc-search-term='12"'>12"</button>
+							<button type="button" class="button button-small" data-hfc-search-term='24"'>24"</button>
 							<button type="button" class="button button-small" data-hfc-search-term='30"'>30"</button>
 							<button type="button" class="button button-small" data-hfc-search-term='36"'>36"</button>
 							<button type="button" class="button button-small" data-hfc-search-term='40"'>40"</button>
@@ -1389,7 +1397,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.94', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.97', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
