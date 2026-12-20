@@ -453,7 +453,6 @@
 	});
 
 	const postcodeInput = document.getElementById('hfc-postcode');
-	const postcodeButton = document.getElementById('hfc-postcode-find');
 	const postcodeClear = document.getElementById('hfc-postcode-clear');
 	const postcodeResults = document.getElementById('hfc-postcode-results');
 	const postcodeStatus = document.getElementById('hfc-postcode-status');
@@ -465,6 +464,17 @@
 	function parsePostcodeInput(value) {
 		const match = value.trim().toUpperCase().match(/^((?:GIR\s*0AA|[A-Z]{1,2}\d[A-Z\d]?\s*\d[A-Z]{2}))(?:\s+(\d+))?$/);
 		return match ? { postcode: match[1].trim(), selection: Number(match[2] || 0) } : { postcode: '', selection: 0 };
+	}
+
+	function addressMatchesSelection(address, selection) {
+		if (!selection) return false;
+		const number = String(selection);
+		const line = String(address.address_1 || '');
+		const match = line.match(/^(\d+)(?:\s*[-/]\s*(\d+))?\b/);
+		if (!match) return false;
+		const start = Number(match[1]);
+		const end = match[2] ? Number(match[2]) : start;
+		return Number(number) >= start && Number(number) <= end;
 	}
 
 	function selectPostcodeAddress(address) {
@@ -489,8 +499,8 @@
 			button.type = 'button';
 			button.className = 'button';
 			button.setAttribute('role', 'option');
-			button.textContent = (index + 1) + '. ' + address.label;
-			if (selectedNumber === index + 1) {
+			button.textContent = address.label;
+			if (addressMatchesSelection(address, selectedNumber)) {
 				button.classList.add('is-selected');
 				button.setAttribute('aria-selected', 'true');
 				setTimeout(function () {
@@ -519,9 +529,10 @@
 			postcodeResults.appendChild(button);
 		});
 		postcodeResults.hidden = false;
-		postcodeStatus.textContent = selectedNumber > postcodeAddresses.length
-			? 'Address ' + selectedNumber + ' is not in the result list.'
-			: postcodeAddresses.length + (postcodeAddresses.length === 1 ? ' address found.' : ' addresses found.');
+		const selectedFound = !selectedNumber || postcodeAddresses.some(function (address) { return addressMatchesSelection(address, selectedNumber); });
+		postcodeStatus.textContent = selectedFound
+			? postcodeAddresses.length + (postcodeAddresses.length === 1 ? ' address found.' : ' addresses found.')
+			: 'Building ' + selectedNumber + ' is not in the result list.';
 	}
 
 	function lookupPostcode() {
@@ -540,7 +551,6 @@
 		const current = ++postcodeSequence;
 		const body = new FormData();
 		body.set('postcode', postcode);
-		postcodeButton.disabled = true;
 		postcodeStatus.textContent = 'Searching…';
 		postcodeResults.hidden = true;
 		post('hfc_ideal_postcode_lookup', body)
@@ -556,10 +566,8 @@
 				postcodeResults.hidden = true;
 				postcodeStatus.textContent = error.message;
 			})
-			.then(function () { if (current === postcodeSequence) postcodeButton.disabled = false; });
 	}
 
-	postcodeButton.addEventListener('click', lookupPostcode);
 	postcodeClear.addEventListener('click', function () {
 		clearTimeout(postcodeTimer);
 		postcodeSequence++;
@@ -572,14 +580,12 @@
 		postcodeResults.replaceChildren();
 		postcodeResults.hidden = true;
 		postcodeStatus.textContent = 'Address selection cleared.';
-		postcodeButton.disabled = false;
 		postcodeInput.focus();
 		schedulePreview();
 	});
 	postcodeInput.addEventListener('input', function () {
 		clearTimeout(postcodeTimer);
 		postcodeSequence++;
-		postcodeButton.disabled = false;
 		postcodeResults.replaceChildren();
 		postcodeResults.hidden = true;
 		if (postcodeInput.value.trim()) postcodeStatus.textContent = 'Searching…';

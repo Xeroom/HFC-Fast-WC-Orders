@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.55
+ * Version: 1.3.57
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -792,6 +792,10 @@ function hfc_fast_order_page() {
 		#hfc-side label{font-size:12px;line-height:1.3}
 		#hfc-side h2{margin-bottom:4px}
 		#hfc-side p{margin:2px 0}
+		.hfc-address-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:2px 12px}
+		.hfc-address-grid .hfc-field{min-width:0}
+		.hfc-address-grid .hfc-field label{display:block}
+		.hfc-address-grid .hfc-field input,.hfc-address-grid .hfc-field select{width:100%}
 		#hfc-side input[type=checkbox]{appearance:none;width:16px!important;height:16px!important;min-height:16px!important;padding:0!important;margin:0 5px 0 0;border:1px solid #8c8f94;border-radius:0;background:#fff;vertical-align:middle}
 		#hfc-side input[type=checkbox]:checked{appearance:auto}
 		#hfc-customer-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -804,6 +808,7 @@ function hfc_fast_order_page() {
 		.hfc-postcode-lookup input{flex:1 1 auto;min-width:0;margin-bottom:0!important;background:#eaf4ff!important;border-color:#72aee6!important}
 		.hfc-postcode-lookup .button{flex:0 0 auto}
 		.hfc-postcode-lookup .hfc-clear-address{width:28px;padding:0;text-align:center}
+		.hfc-search-area{width:50%}
 		#hfc-postcode-results{max-height:180px;margin-bottom:3px;overflow-y:auto;border:1px solid #c3c4c7;border-top:0;background:#fff}
 		#hfc-postcode-results:empty{display:none}
 		#hfc-postcode-results .button{box-sizing:border-box;width:100%;margin:0;border:0;border-bottom:1px solid #dcdcde;border-radius:0;text-align:left;white-space:normal}
@@ -946,48 +951,53 @@ function hfc_fast_order_page() {
 			</div>
 			<div class="hfc-box" id="hfc-side">
 				<div id="hfc-customer-heading"><h2>Find or create a customer</h2><button type="button" class="button button-small" id="hfc-customer-clear">Use guest instead</button></div>
-				<label for="hfc-customer-search">Search existing customers</label>
-				<input id="hfc-customer-search" type="search" placeholder="Name or email…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-customer-results">
-				<div id="hfc-customer-results" role="listbox" aria-live="polite"></div>
-				<label for="hfc-postcode">Postcode / address lookup</label>
-				<div class="hfc-postcode-lookup">
-					<input id="hfc-postcode" name="postcode" placeholder="Postcode + address number" autocomplete="postal-code">
-					<button type="button" class="button button-small" id="hfc-postcode-find">Find Address</button>
-					<button type="button" class="button button-small hfc-clear-address" id="hfc-postcode-clear" aria-label="Clear address selection" title="Clear address selection">×</button>
+				<div class="hfc-search-area">
+					<label for="hfc-customer-search">Search existing customers</label>
+					<input id="hfc-customer-search" type="search" placeholder="Name or email…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-customer-results">
+					<div id="hfc-customer-results" role="listbox" aria-live="polite"></div>
+					<label for="hfc-postcode">Postcode / address lookup</label>
+					<div class="hfc-postcode-lookup">
+						<input id="hfc-postcode" name="postcode" placeholder="Postcode + building number" autocomplete="postal-code">
+						<button type="button" class="button button-small hfc-clear-address" id="hfc-postcode-clear" aria-label="Clear address selection" title="Clear address selection">×</button>
+					</div>
+					<div id="hfc-postcode-results" hidden role="listbox" aria-label="Matching addresses"></div>
+					<p id="hfc-postcode-status" class="description" aria-live="polite"></p>
 				</div>
-				<div id="hfc-postcode-results" hidden role="listbox" aria-label="Matching addresses"></div>
-				<p id="hfc-postcode-status" class="description" aria-live="polite"></p>
 				<p id="hfc-customer-selected" aria-live="polite">Guest customer</p>
 				<h2>Billing details</h2>
-				<label for="hfc-first">First name</label><input id="hfc-first" name="first_name" required>
-				<label for="hfc-last">Last name</label><input id="hfc-last" name="last_name" required>
-				<label for="hfc-email">Email</label><input id="hfc-email" name="email" type="email" required>
-				<label for="hfc-phone">Phone</label><input id="hfc-phone" name="phone" type="tel">
-				<label for="hfc-address">Address line 1</label><input id="hfc-address" name="address_1">
-				<label for="hfc-address-2">Address line 2</label><input id="hfc-address-2" name="address_2">
-				<label for="hfc-city">City</label><input id="hfc-city" name="city">
-				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
-				<label for="hfc-country">Country</label><select id="hfc-country" name="country">
-					<option value="">Select a country</option>
-					<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
-						<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
-					<?php endforeach; ?>
-				</select>
-				<p><label><input type="checkbox" id="hfc-ship-different" name="ship_different" value="1" style="width:auto"> Ship to a different address?</label></p>
-				<div id="hfc-ship-fields" hidden>
-					<h2>Shipping address</h2>
-					<label for="hfc-ship-first">First name</label><input id="hfc-ship-first" name="ship_first_name">
-					<label for="hfc-ship-last">Last name</label><input id="hfc-ship-last" name="ship_last_name">
-					<label for="hfc-ship-address">Address line 1</label><input id="hfc-ship-address" name="ship_address_1">
-					<label for="hfc-ship-address-2">Address line 2</label><input id="hfc-ship-address-2" name="ship_address_2">
-					<label for="hfc-ship-city">City</label><input id="hfc-ship-city" name="ship_city">
-					<label for="hfc-ship-postcode">Postcode</label><input id="hfc-ship-postcode" name="ship_postcode">
-					<label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state">
-					<label for="hfc-ship-country">Country</label><select id="hfc-ship-country" name="ship_country">
+				<div class="hfc-address-grid">
+					<div class="hfc-field"><label for="hfc-first">First name</label><input id="hfc-first" name="first_name" required></div>
+					<div class="hfc-field"><label for="hfc-last">Last name</label><input id="hfc-last" name="last_name" required></div>
+					<div class="hfc-field"><label for="hfc-email">Email</label><input id="hfc-email" name="email" type="email" required></div>
+					<div class="hfc-field"><label for="hfc-phone">Phone</label><input id="hfc-phone" name="phone" type="tel"></div>
+					<div class="hfc-field"><label for="hfc-address">Address line 1</label><input id="hfc-address" name="address_1"></div>
+					<div class="hfc-field"><label for="hfc-address-2">Address line 2</label><input id="hfc-address-2" name="address_2"></div>
+					<div class="hfc-field"><label for="hfc-city">City</label><input id="hfc-city" name="city"></div>
+					<div class="hfc-field"><label for="hfc-state">State / county code</label><input id="hfc-state" name="state"></div>
+					<div class="hfc-field"><label for="hfc-country">Country</label><select id="hfc-country" name="country">
+						<option value="">Select a country</option>
 						<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
 							<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
 						<?php endforeach; ?>
-					</select>
+					</select></div>
+				</div>
+				<p><label><input type="checkbox" id="hfc-ship-different" name="ship_different" value="1" style="width:auto"> Ship to a different address?</label></p>
+				<div id="hfc-ship-fields" hidden>
+					<h2>Shipping address</h2>
+					<div class="hfc-address-grid">
+						<div class="hfc-field"><label for="hfc-ship-first">First name</label><input id="hfc-ship-first" name="ship_first_name"></div>
+						<div class="hfc-field"><label for="hfc-ship-last">Last name</label><input id="hfc-ship-last" name="ship_last_name"></div>
+						<div class="hfc-field"><label for="hfc-ship-address">Address line 1</label><input id="hfc-ship-address" name="ship_address_1"></div>
+						<div class="hfc-field"><label for="hfc-ship-address-2">Address line 2</label><input id="hfc-ship-address-2" name="ship_address_2"></div>
+						<div class="hfc-field"><label for="hfc-ship-city">City</label><input id="hfc-ship-city" name="ship_city"></div>
+						<div class="hfc-field"><label for="hfc-ship-postcode">Postcode</label><input id="hfc-ship-postcode" name="ship_postcode"></div>
+						<div class="hfc-field"><label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state"></div>
+						<div class="hfc-field"><label for="hfc-ship-country">Country</label><select id="hfc-ship-country" name="ship_country">
+							<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
+								<option value="<?php echo esc_attr( $code ); ?>" <?php selected( WC()->countries->get_base_country(), $code ); ?>><?php echo esc_html( $name ); ?></option>
+							<?php endforeach; ?>
+						</select></div>
+					</div>
 				</div>
 			</div>
 			<div class="hfc-box" id="hfc-notes-column">
@@ -1001,7 +1011,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.55', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.57', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
