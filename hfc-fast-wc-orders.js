@@ -45,7 +45,7 @@
 			radio.type = 'radio';
 			radio.name = typeName;
 			radio.value = type;
-			radio.checked = type === 'fixed';
+			radio.checked = type === 'percent';
 			const text = document.createElement('span');
 			text.textContent = type === 'fixed' ? '£' : '%';
 			option.append(radio, text);
@@ -56,7 +56,7 @@
 		discount.className = 'hfc-discount-input';
 		discount.name = inputName;
 		discount.min = '0';
-		discount.max = '';
+		discount.max = '100';
 		discount.step = '0.01';
 		discount.value = '0';
 		discount.setAttribute('aria-label', 'Discount for ' + label);
