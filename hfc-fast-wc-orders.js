@@ -179,7 +179,13 @@
 					button.className = 'button';
 					button.setAttribute('role', 'option');
 					button.setAttribute('aria-selected', 'false');
-					button.textContent = product.name + ' — ' + product.price;
+					const summary = document.createElement('span');
+					summary.className = 'hfc-product-result-summary';
+					summary.textContent = product.name + ' — ' + product.price;
+					const fullName = document.createElement('span');
+					fullName.className = 'hfc-product-result-name';
+					fullName.textContent = product.full || product.name;
+					button.append(summary, fullName);
 					button.addEventListener('click', function () { addProduct(product); });
 					button.addEventListener('focus', function () {
 						results.querySelectorAll('button').forEach(function (option) {
@@ -327,6 +333,14 @@
 		clearTimeout(timer);
 		sequence++;
 		timer = setTimeout(loadProducts, 250);
+	});
+
+	document.getElementById('hfc-search-clear').addEventListener('click', function () {
+		clearTimeout(timer);
+		search.value = '';
+		sequence++;
+		loadProducts();
+		search.focus();
 	});
 
 	document.querySelectorAll('[data-hfc-search-term]').forEach(function (button) {
