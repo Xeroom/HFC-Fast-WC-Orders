@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.127
+ * Version: 1.3.129
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -385,18 +385,28 @@ function hfc_fast_order_is_excluded_search_product( array $data ): bool {
 }
 
 function hfc_fast_order_is_led_search_product( array $data ): bool {
-	$sku = strtoupper( (string) ( $data['sku'] ?? '' ) );
 	$visible = implode( ' ', array(
 		(string) ( $data['name'] ?? '' ),
 		(string) ( $data['full'] ?? '' ),
 	) );
+	foreach ( $data['attrs'] ?? array() as $attribute ) {
+		$label = strtolower( (string) ( $attribute['label'] ?? '' ) );
+		$value = strtolower( (string) ( $attribute['value'] ?? '' ) );
+		if ( ! preg_match( '/(?:light|lamp|led)/', $label ) ) {
+			continue;
+		}
+		if ( preg_match( '/(?:non[\s-]*led|no[\s-]*light|none|without)/', $value ) ) {
+			return false;
+		}
+		if ( preg_match( '/\bled\b/', $value ) ) {
+			return true;
+		}
+	}
+	$sku = strtoupper( (string) ( $data['sku'] ?? '' ) );
 	if ( preg_match( '/(?:NON[\s-]*LED|NO[\s-]*LIGHT|NLED)/i', $sku . ' ' . $visible ) ) {
 		return false;
 	}
-	if ( ! empty( $data['variation_id'] ) && ! str_starts_with( $sku, '#' ) ) {
-		return str_contains( $sku, 'LED' ) && ! preg_match( '/(?:NON[\s-]*LED|NLED)/', $sku );
-	}
-	return 1 === preg_match( '/\bLED\b/i', $visible );
+	return 1 === preg_match( '/\bLED\b/i', $visible ) || str_contains( $sku, 'LED' );
 }
 
 function hfc_fast_order_broad_search_term( string $term ): string {
@@ -611,7 +621,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v22_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v24_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -1477,7 +1487,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.127', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.129', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
