@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.51
+ * Version: 1.3.54
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -144,9 +144,25 @@ function hfc_fast_order_short_name( $product ) {
 			}
 		}
 	}
-	$parts   = array( $brand ? $brand : hfc_fast_order_attr_value( $product, $parent, array( 'brand', 'brands' ) ) );
+	$brand   = $brand ? $brand : hfc_fast_order_attr_value( $product, $parent, array( 'brand', 'brands' ) );
+	$keyword = '';
+	if ( taxonomy_exists( 'product_tag' ) ) {
+		$tags = wp_get_post_terms( $parent->get_id(), 'product_tag', array( 'fields' => 'names' ) );
+		if ( $tags && ! is_wp_error( $tags ) ) {
+			$keyword = $tags[0];
+		}
+	}
+	if ( ! $keyword ) {
+		$keyword = hfc_fast_order_attr_value( $product, $parent, array( 'keyword', 'keywords', 'feature' ) );
+	}
+	$parts   = array( $brand );
+	if ( $keyword && 0 !== strcasecmp( $keyword, $brand ) ) {
+		$parts[] = $keyword;
+	}
 	$has_led = preg_match( '/\bLED\b/i', $parent->get_name() . ' ' . $product->get_name() ) || hfc_fast_order_attr_value( $product, $parent, array( 'led' ) );
-	$parts[] = $has_led ? 'LED' : 'Non-LED';
+	if ( $has_led ) {
+		$parts[] = 'LED';
+	}
 	if ( $product->is_type( 'variation' ) ) {
 		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'motor-finish', 'finish' ) );
 		$parts[] = hfc_fast_order_attr_value( $product, $parent, array( 'blade-colour', 'blade-color', 'blade-finish', 'colour', 'color' ) );
@@ -791,6 +807,7 @@ function hfc_fast_order_page() {
 		#hfc-postcode-results:empty{display:none}
 		#hfc-postcode-results .button{box-sizing:border-box;width:100%;margin:0;border:0;border-bottom:1px solid #dcdcde;border-radius:0;text-align:left;white-space:normal}
 		#hfc-postcode-results .button:hover,#hfc-postcode-results .button:focus{background:#2271b1;color:#fff}
+		#hfc-postcode-results .button.is-selected{background:#eaf4ff;color:#1d2327;border-left:3px solid #2271b1}
 		#hfc-postcode-status:empty{display:none}
 		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
@@ -931,6 +948,13 @@ function hfc_fast_order_page() {
 				<label for="hfc-customer-search">Search existing customers</label>
 				<input id="hfc-customer-search" type="search" placeholder="Name or email…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-customer-results">
 				<div id="hfc-customer-results" role="listbox" aria-live="polite"></div>
+				<label for="hfc-postcode">Postcode / address lookup</label>
+				<div class="hfc-postcode-lookup">
+					<input id="hfc-postcode" name="postcode" placeholder="Postcode, address number" autocomplete="postal-code">
+					<button type="button" class="button button-small" id="hfc-postcode-find">Find Address</button>
+				</div>
+				<div id="hfc-postcode-results" hidden role="listbox" aria-label="Matching addresses"></div>
+				<p id="hfc-postcode-status" class="description" aria-live="polite"></p>
 				<p id="hfc-customer-selected" aria-live="polite">Guest customer</p>
 				<h2>Billing details</h2>
 				<label for="hfc-first">First name</label><input id="hfc-first" name="first_name" required>
@@ -940,13 +964,6 @@ function hfc_fast_order_page() {
 				<label for="hfc-address">Address line 1</label><input id="hfc-address" name="address_1">
 				<label for="hfc-address-2">Address line 2</label><input id="hfc-address-2" name="address_2">
 				<label for="hfc-city">City</label><input id="hfc-city" name="city">
-				<label for="hfc-postcode">Postcode</label>
-				<div class="hfc-postcode-lookup">
-					<input id="hfc-postcode" name="postcode">
-					<button type="button" class="button button-small" id="hfc-postcode-find">Find Address</button>
-				</div>
-				<div id="hfc-postcode-results" hidden role="listbox" aria-label="Matching addresses"></div>
-				<p id="hfc-postcode-status" class="description" aria-live="polite"></p>
 				<label for="hfc-state">State / county code</label><input id="hfc-state" name="state">
 				<label for="hfc-country">Country</label><select id="hfc-country" name="country">
 					<option value="">Select a country</option>
@@ -982,7 +999,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.51', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.54', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
