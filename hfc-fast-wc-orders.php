@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.101
+ * Version: 1.3.109
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -379,19 +379,11 @@ function hfc_fast_order_is_excluded_search_product( array $data ): bool {
 }
 
 function hfc_fast_order_is_led_search_product( array $data ): bool {
-	$sku = strtoupper( (string) ( $data['sku'] ?? '' ) );
-	if ( str_contains( $sku, 'NON-LED' ) || str_contains( $sku, 'NONLED' ) || str_contains( $sku, 'NLED' ) ) {
-		return false;
-	}
-	if ( ! empty( $data['variation_id'] ) && ! str_starts_with( $sku, '#' ) ) {
-		return str_contains( $sku, 'LED' );
-	}
-	$parts = array( (string) ( $data['name'] ?? '' ), (string) ( $data['full'] ?? '' ) );
-	foreach ( $data['attrs'] ?? array() as $attribute ) {
-		$parts[] = (string) ( $attribute['value'] ?? '' );
-	}
-	return str_contains( $sku, 'LED' )
-		|| 1 === preg_match( '/\bLED\b/i', implode( ' ', $parts ) );
+	$visible = implode( ' ', array(
+		(string) ( $data['name'] ?? '' ),
+		(string) ( $data['full'] ?? '' ),
+	) );
+	return 1 === preg_match( '/\bLED\b/i', $visible );
 }
 
 function hfc_fast_order_broad_search_term( string $term ): string {
@@ -589,7 +581,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v10_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v11_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -610,6 +602,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	}
 	$results = array();
 	foreach ( $candidates as $data ) {
+		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 		$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
 		$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
@@ -1154,7 +1147,7 @@ function hfc_fast_order_page() {
 		#hfc-items-table col:nth-child(8){width:90px}
 		#hfc-items-table col:nth-child(9){width:115px}
 		#hfc-items-table col:nth-child(10){width:48px}
-		#hfc-items-table input[type=number]{width:70px}
+		#hfc-items-table input[type=number]{width:52px}
 		#hfc-items-table .hfc-line-discount{display:inline-flex;align-items:stretch;justify-content:flex-end;gap:6px}
 		#hfc-items-table .hfc-line-discount label{display:inline-flex;cursor:pointer}
 		#hfc-items-table .hfc-line-discount label:first-child span{border-radius:4px 0 0 4px}
@@ -1164,7 +1157,7 @@ function hfc_fast_order_page() {
 		#hfc-items-table .hfc-line-discount label span{display:inline-flex;min-width:34px;height:24px;align-items:center;justify-content:center;border:1px solid #8c8f94;background:#fff;color:#2271b1;font-weight:600}
 		#hfc-items-table .hfc-line-discount label input:checked+span{border-color:#2271b1;background:#2271b1;color:#fff}
 		#hfc-items-table .hfc-line-discount label input:focus-visible+span{outline:2px solid #72aee6;outline-offset:1px}
-		#hfc-items-table .hfc-discount-input{width:76px!important;height:24px;appearance:textfield;-moz-appearance:textfield}
+		#hfc-items-table .hfc-discount-input{width:58px!important;height:24px;appearance:textfield;-moz-appearance:textfield}
 		#hfc-items-table .hfc-discount-input::-webkit-inner-spin-button,#hfc-items-table .hfc-discount-input::-webkit-outer-spin-button{margin:0;appearance:none;-webkit-appearance:none}
 		#hfc-items-table .hfc-line-gross{color:#646970;background:#f0f0f1}
 		#hfc-items-table .hfc-remove-line{width:24px;min-width:24px;height:24px;padding:0!important;font-size:16px;line-height:22px;text-align:center}
@@ -1179,6 +1172,7 @@ function hfc_fast_order_page() {
 		#hfc-results .button:nth-child(even){background:#eaf4ff;border-color:#b8d8f0}
 		#hfc-results .button:hover,#hfc-results .button:focus{background:#dbeeff;border-color:#2271b1;box-shadow:0 0 0 1px #2271b1;position:relative;z-index:1}
 		#hfc-search-shortcuts{display:flex;flex-direction:column;gap:4px;margin-top:6px}
+		#hfc-custom-add{min-height:28px;height:28px;margin:0;padding:0 10px;line-height:26px;font-size:13px}
 		.hfc-product-search{display:flex;align-items:center;gap:6px;width:50%}
 		.hfc-product-search #hfc-search{flex:1 1 auto;min-width:0;width:auto}
 		.hfc-product-search #hfc-search-clear{flex:0 0 auto;margin:0}
@@ -1196,7 +1190,7 @@ function hfc_fast_order_page() {
 		#hfc-items-table tfoot th{text-align:right;font-weight:400;vertical-align:top;white-space:normal;padding-top:4px;padding-bottom:4px;line-height:1.25}
 		#hfc-items-table tfoot td{vertical-align:top;padding-top:4px;padding-bottom:4px;line-height:1.25}
 		#hfc-items-table tfoot input[type=text],#hfc-items-table tfoot input[type=number]{box-sizing:border-box;width:110px;height:28px;min-height:28px;padding:2px 6px;line-height:22px}
-		#hfc-items-table tbody input[type=number]{box-sizing:border-box;height:28px;min-height:28px;padding:2px 6px;line-height:22px}
+		#hfc-items-table tbody input[type=number]{box-sizing:border-box;height:28px;min-height:28px;padding:2px 4px;line-height:22px}
 		#hfc-items-table tfoot th label{display:inline-block}
 		#hfc-discount-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 		#hfc-discount-controls label{display:inline-flex;align-items:center;gap:4px;width:auto;margin:0;text-align:left}
@@ -1205,7 +1199,7 @@ function hfc_fast_order_page() {
 		#hfc-summary{box-sizing:border-box;display:flex;justify-content:flex-end;margin-top:6px;padding:4px 56px 4px 0}
 		#hfc-summary table{width:240px;max-width:240px;min-width:240px;table-layout:fixed;margin:0;border-collapse:collapse}
 		#hfc-summary th{width:130px;text-align:right;font-weight:400;padding:2px 12px;line-height:1.2}
-		#hfc-summary td{width:110px;text-align:right;font-weight:700;padding:2px 0;min-width:110px;line-height:1.2}
+		#hfc-summary td{width:110px;text-align:right;font-weight:700;padding:2px 8px 2px 0;min-width:110px;line-height:1.2;background:#f0f0f1;color:#646970}
 		#hfc-summary tr:first-child th,#hfc-summary tr:first-child td{border-top:1px solid #8c8f94;border-bottom:1px solid #8c8f94;padding-top:4px;padding-bottom:4px}
 		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{border-top:1px solid #8c8f94;border-bottom:3px double #1d2327;padding-top:6px;padding-bottom:4px;font-weight:700}
 		#hfc-items-table tfoot #hfc-rates{padding-left:0;text-align:left;white-space:normal}
@@ -1244,7 +1238,7 @@ function hfc_fast_order_page() {
 		<div id="hfc-layout">
 			<div class="hfc-box">
 				<div id="hfc-search-column">
-					<h2>Product details</h2>
+					<h2>Select Product details</h2>
 					<div class="hfc-product-search">
 						<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off" aria-controls="hfc-results">
 						<button type="button" class="button button-small" id="hfc-search-clear" aria-label="Clear product search">Clear</button>
@@ -1394,12 +1388,13 @@ function hfc_fast_order_page() {
 				</div>
 			</div>
 			<div class="hfc-box" id="hfc-notes-column">
-				<h2>Order notes</h2>
+				<h2>Add Order Notes</h2>
 				<p><label for="hfc-customer-note"><strong>Customer note</strong> <span class="description">(shown to the customer)</span></label><br>
 				<textarea id="hfc-customer-note" name="customer_note" placeholder="Add a note"></textarea></p>
 				<p><label for="hfc-private-note"><strong>Private note</strong> <span class="description">(internal only)</span></label><br>
 				<textarea id="hfc-private-note" name="private_note" placeholder="Add a note"></textarea></p>
 				<div id="hfc-message" role="status" aria-live="polite"></div>
+				<h2>Select Action</h2>
 				<div id="hfc-actions">
 					<div class="hfc-action-row">
 						<button type="button" class="button button-primary" id="hfc-new-order">Create new order</button>
@@ -1415,7 +1410,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.101', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.109', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),

@@ -174,9 +174,13 @@
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
 				if (!/\bLED\b/i.test(search.value)) {
-					response.data.sort(function (first, second) {
-						return Number(first.is_led) - Number(second.is_led);
+					const withoutLed = [];
+					const withLed = [];
+					response.data.forEach(function (product) {
+						const visibleName = String(product.name || '') + ' ' + String(product.full || '');
+						(/\bLED\b/i.test(visibleName) ? withLed : withoutLed).push(product);
 					});
+					response.data = withoutLed.concat(withLed);
 				}
 				results.replaceChildren();
 				status.textContent = response.data.length ? (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:') : 'No products found.';
@@ -352,8 +356,13 @@
 			addPath('M8 4h13a3 3 0 0 1 3 3v21l-4-2-4 2-4-2-4 2V4z');
 			addPath('M12 10h8M12 14h8M12 18h5');
 		} else {
-			addPath('M16 13v11M13 28h6');
-			addPath('M14 9h4v4h-4zM14 11c-5-5-10-3-8 1 1 2 5 2 8 1M18 11c5-5 10-3 8 1-1 2-5 2-8 1M15 10c-2-5 0-8 3-7 2 1 1 5-1 7');
+			addPath('M12 4h8l-2 5h-4zM14 9h4v7h-4z');
+			addPath('M13 17c0-2 6-2 6 0v2h-6zM14 21h4l-1 3h-2z');
+			addPath('M13 16 4 12c-2-1-3 1-2 2l1 1 10 4');
+			addPath('M19 16l9-4c2-1 3 1 2 2l-1 1-10 4');
+			addPath('M14 18 4 20c-2 0-3 3-1 4h2l10-3');
+			addPath('M18 18l10 2c2 0 3 3 1 4h-2l-10-3');
+			addPath('M16 18v6');
 		}
 		icon.appendChild(svg);
 		return icon;
