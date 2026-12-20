@@ -173,15 +173,6 @@
 			.then(function (response) {
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
-				if (!/\bLED\b/i.test(search.value)) {
-					const withoutLed = [];
-					const withLed = [];
-					response.data.forEach(function (product) {
-						const visibleName = String(product.name || '') + ' ' + String(product.full || '');
-						(/\bLED\b/i.test(visibleName) ? withLed : withoutLed).push(product);
-					});
-					response.data = withoutLed.concat(withLed);
-				}
 				results.replaceChildren();
 				status.textContent = response.data.length ? (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:') : 'No products found.';
 				response.data.forEach(function (product) {
