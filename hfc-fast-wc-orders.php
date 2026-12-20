@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.88
+ * Version: 1.3.93
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -105,6 +105,27 @@ function hfc_fast_order_product( $id ) {
 		return false;
 	}
 	return $product;
+}
+
+function hfc_fast_order_product_family_ids( array $ids ): array {
+	$family_ids = array();
+	$parents    = array();
+	foreach ( array_filter( array_map( 'absint', $ids ) ) as $id ) {
+		$product = wc_get_product( $id );
+		if ( ! $product ) {
+			continue;
+		}
+		$parent_id = $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id();
+		$family_ids[] = $id;
+		$parents[ $parent_id ] = true;
+	}
+	foreach ( array_keys( $parents ) as $parent_id ) {
+		$parent = wc_get_product( $parent_id );
+		if ( $parent && $parent->is_type( 'variable' ) ) {
+			$family_ids = array_merge( $family_ids, $parent->get_children() );
+		}
+	}
+	return array_values( array_unique( array_map( 'absint', $family_ids ) ) );
 }
 
 function hfc_fast_order_attr_value( $product, $keys ) {
@@ -337,24 +358,39 @@ function hfc_fast_order_is_led_search_product( array $data ): bool {
 }
 
 function hfc_fast_order_broad_search_term( string $term ): string {
-	$modifiers = implode( '|', array( '12', '30', '36', '40', '42', '48', '52', '60', '72', 'Black', 'Chrome', 'White', 'Brass', 'Bronze', 'Walnut', 'Oak', 'Light wood', 'LED' ) );
+	$modifiers = implode( '|', array( '12', '30', '36', '40', '42', '48', '52', '60', '72', 'Black', 'Chrome', 'White', 'Grey', 'Brass', 'Bronze', 'Walnut', 'Oak', 'Light wood', 'LED' ) );
 	$broad     = preg_replace( '/\b(' . $modifiers . ')(?:"|inch)?(?=\s|$)/iu', ' ', $term );
 	return trim( (string) preg_replace( '/\s+/', ' ', (string) $broad ) );
 }
 
 function hfc_fast_order_search_data_matches( array $data, string $term ): bool {
-	$parts = array( (string) ( $data['name'] ?? '' ), (string) ( $data['full'] ?? '' ), (string) ( $data['sku'] ?? '' ) );
+	$parts = array( (string) ( $data['name'] ?? '' ), (string) ( $data['full'] ?? '' ) );
 	foreach ( $data['attrs'] ?? array() as $attribute ) {
 		$parts[] = (string) ( $attribute['value'] ?? '' );
 	}
 	$searchable = strtolower( (string) preg_replace( '/[^a-z0-9]+/i', ' ', implode( ' ', $parts ) ) );
+	$sku        = strtolower( (string) ( $data['sku'] ?? '' ) );
+	if ( 1 === preg_match( '/\bmaple\b/i', $searchable ) ) {
+		$searchable .= ' light wood';
+	}
 	$terms      = preg_split( '/\s+/', strtolower( (string) preg_replace( '/[^a-z0-9]+/i', ' ', trim( $term ) ) ) );
 	foreach ( array_filter( (array) $terms ) as $search_term ) {
-		if ( 1 !== preg_match( '/\b' . preg_quote( $search_term, '/' ) . '\b/i', $searchable ) ) {
+		$name_match = 1 === preg_match( '/\b' . preg_quote( $search_term, '/' ) . '\b/i', $searchable );
+		$sku_match  = '' !== $search_term && false !== strpos( $sku, $search_term );
+		if ( ! $name_match && ! $sku_match ) {
 			return false;
 		}
 	}
 	return true;
+}
+
+function hfc_fast_order_is_accessory_search_product( array $data ): bool {
+	$searchable = implode( ' ', array(
+		(string) ( $data['name'] ?? '' ),
+		(string) ( $data['full'] ?? '' ),
+		(string) ( $data['sku'] ?? '' ),
+	) );
+	return 1 === preg_match( '/\b(?:drop\s*rod|extension\s+rod|wall\s+control|remote\s+control|receiver|downrod)\b/i', $searchable );
 }
 
 function hfc_fast_order_invalidate_product_search_cache(): void {
@@ -499,7 +535,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v3_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v6_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -518,13 +554,18 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 			) ) );
 		}
 	}
+	if ( '' !== $term ) {
+		$ids = hfc_fast_order_product_family_ids( $ids );
+	}
 	$results = array();
 	foreach ( $ids as $id ) {
 		$product = hfc_fast_order_product( $id );
 		if ( $product ) {
 			$data = hfc_fast_order_product_data( $product );
 			$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
-			if ( ! $is_excluded && hfc_fast_order_search_data_matches( $data, $term ) ) {
+			$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
+			$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
+			if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) ) {
 				$results[] = $data;
 			}
 		}
@@ -1200,7 +1241,8 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small" data-hfc-search-term="Black">Black</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Walnut">Walnut</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Oak">Oak</button>
-							<button type="button" class="button button-small" data-hfc-search-term="Light wood">Light wood</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Light wood">Light wood / Maple</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Grey">Grey</button>
 							<button type="button" class="button button-small" data-hfc-search-term="White">White</button>
 							<button type="button" class="button button-small hfc-search-row-clear" data-hfc-search-row-clear aria-label="Clear blade finish selection" title="Clear blade finish selection">×</button>
 						</div>
@@ -1323,7 +1365,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.88', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.93', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
