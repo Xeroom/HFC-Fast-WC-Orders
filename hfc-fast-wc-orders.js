@@ -177,8 +177,40 @@
 					const button = document.createElement('button');
 					button.type = 'button';
 					button.className = 'button';
+					button.setAttribute('role', 'option');
+					button.setAttribute('aria-selected', 'false');
 					button.textContent = product.name + ' — ' + product.price;
 					button.addEventListener('click', function () { addProduct(product); });
+					button.addEventListener('focus', function () {
+						results.querySelectorAll('button').forEach(function (option) {
+							option.setAttribute('aria-selected', option === button ? 'true' : 'false');
+						});
+					});
+					button.addEventListener('keydown', function (event) {
+						const buttons = Array.from(results.querySelectorAll('button'));
+						const current = buttons.indexOf(button);
+						let next;
+						if (event.key === 'ArrowDown') next = Math.min(buttons.length - 1, current + 1);
+						else if (event.key === 'ArrowUp') next = current - 1;
+						else if (event.key === 'Home') next = 0;
+						else if (event.key === 'End') next = buttons.length - 1;
+						else if (event.key === 'Enter') {
+							event.preventDefault();
+							button.click();
+							return;
+						} else if (event.key === 'Escape') {
+							event.preventDefault();
+							search.focus();
+							return;
+						} else return;
+						event.preventDefault();
+						if (next < 0) {
+							search.focus();
+						} else {
+							buttons[next].focus();
+							buttons[next].scrollIntoView({ block: 'nearest' });
+						}
+					});
 					results.appendChild(button);
 				});
 			})
@@ -295,6 +327,33 @@
 		clearTimeout(timer);
 		sequence++;
 		timer = setTimeout(loadProducts, 250);
+	});
+
+	document.querySelectorAll('[data-hfc-search-term]').forEach(function (button) {
+		button.addEventListener('click', function () {
+			const term = button.dataset.hfcSearchTerm;
+			const current = search.value.trim();
+			const paddedQuery = ' ' + current.toLowerCase() + ' ';
+			if (!paddedQuery.includes(' ' + term.toLowerCase() + ' ')) {
+				search.value = current ? current + ' ' + term : term;
+				search.dispatchEvent(new Event('input', { bubbles: true }));
+			}
+			search.focus();
+		});
+	});
+
+	search.addEventListener('keydown', function (event) {
+		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+			const buttons = Array.from(results.querySelectorAll('button'));
+			const target = event.key === 'ArrowDown' ? buttons[0] : buttons[buttons.length - 1];
+			if (target) {
+				event.preventDefault();
+				target.focus();
+				target.scrollIntoView({ block: 'nearest' });
+			}
+		} else if (event.key === 'Enter') {
+			event.preventDefault();
+		}
 	});
 
 	const ignored = ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'address_1', 'ship_first_name', 'ship_last_name', 'ship_address_1'];
