@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.124
+ * Version: 1.3.125
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -608,7 +608,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v19_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v20_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -630,12 +630,13 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$results = array();
 	$matched_family_keys = array();
 	$matched_family_ids  = array();
+	$led_requested = 1 === preg_match( '/\bLED\b/i', $term );
 	foreach ( $candidates as $data ) {
 		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 		$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
 		$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
-		if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) && hfc_fast_order_search_categories_match( $data, $term ) ) {
+		if ( ! $is_excluded && ( $led_requested || ! $data['is_led'] ) && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) && hfc_fast_order_search_categories_match( $data, $term ) ) {
 			$results[] = $data;
 			$family_key = hfc_fast_order_sku_family_key( $data );
 			if ( '' !== $family_key ) {
@@ -660,8 +661,9 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 		$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
 		$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
-		if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) ) {
-			$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
+		$is_led = hfc_fast_order_is_led_search_product( $data );
+		if ( ! $is_excluded && ( $led_requested || ! $is_led ) && ( ! $fan_requested || ! $is_accessory ) ) {
+			$data['is_led'] = $is_led;
 			$results[] = $data;
 			$seen_ids[ $id ] = true;
 		}
@@ -1469,7 +1471,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.124', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.125', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
