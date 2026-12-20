@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.97
+ * Version: 1.3.99
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -126,6 +126,40 @@ function hfc_fast_order_product_family_ids( array $ids ): array {
 		}
 	}
 	return array_values( array_unique( array_map( 'absint', $family_ids ) ) );
+}
+
+function hfc_fast_order_partial_sku_ids( string $term ): array {
+	$term = strtolower( trim( $term ) );
+	if ( 3 > strlen( $term ) || 1 !== preg_match( '/^[a-z0-9_-]+$/i', $term ) ) {
+		return array();
+	}
+	$version   = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
+	$cache_key = 'hfc_product_sku_index_' . $version;
+	$index     = get_transient( $cache_key );
+	if ( ! is_array( $index ) ) {
+		$index = array();
+		$ids   = wc_get_products( array(
+			'type'   => array( 'simple', 'variable', 'variation' ),
+			'limit'  => -1,
+			'return' => 'ids',
+			'status' => 'publish',
+		) );
+		foreach ( $ids as $id ) {
+			$product = hfc_fast_order_product( $id );
+			$sku     = $product ? strtolower( (string) $product->get_sku( 'edit' ) ) : '';
+			if ( '' !== $sku ) {
+				$index[] = array( 'id' => absint( $id ), 'sku' => $sku );
+			}
+		}
+		set_transient( $cache_key, $index, 30 * MINUTE_IN_SECONDS );
+	}
+	$matches = array();
+	foreach ( $index as $entry ) {
+		if ( isset( $entry['sku'], $entry['id'] ) && str_contains( (string) $entry['sku'], $term ) ) {
+			$matches[] = absint( $entry['id'] );
+		}
+	}
+	return $matches;
 }
 
 function hfc_fast_order_attr_value( $product, $keys ) {
@@ -566,7 +600,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v8_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v9_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -577,6 +611,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		$ids     = is_array( $popular ) ? array_keys( $popular ) : array();
 	} else {
 		$ids = WC_Data_Store::load( 'product' )->search_products( $term, '', true, false );
+		$ids = array_values( array_unique( array_merge( $ids, hfc_fast_order_partial_sku_ids( $term ) ) ) );
 		$broad_term = hfc_fast_order_broad_search_term( $term );
 		if ( '' !== $broad_term && $broad_term !== $term ) {
 			$ids = array_values( array_unique( array_merge(
@@ -1153,7 +1188,8 @@ function hfc_fast_order_page() {
 		#hfc-items-table .hfc-line-gross{color:#646970;background:#f0f0f1}
 		#hfc-items-table .hfc-remove-line{width:28px;min-width:28px;padding:0!important;font-size:18px;line-height:26px;text-align:center}
 		.hfc-custom-line{display:flex;align-items:center;gap:12px}
-		.hfc-custom-fee-icon{display:inline-flex;flex:0 0 48px;width:48px;height:48px;align-items:center;justify-content:center;border-radius:4px;background:#f0f0f1;color:#2271b1;font-size:24px;font-weight:700}
+		.hfc-custom-line-icon{display:inline-flex;flex:0 0 48px;width:48px;height:48px;align-items:center;justify-content:center;border-radius:4px;background:#f0f0f1;color:#2271b1}
+		.hfc-custom-line-icon svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
 		#hfc-results .button,#hfc-customer-results .button{display:block;margin-bottom:2px;text-align:left;height:auto;min-height:0;padding:1px 8px;line-height:1.7;font-size:13px;white-space:normal}
 		#hfc-results{width:100%;max-height:248px;overflow-y:auto;box-sizing:border-box}
 		#hfc-results .button{width:100%;box-sizing:border-box}
@@ -1397,7 +1433,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.97', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.99', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
