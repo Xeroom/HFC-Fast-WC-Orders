@@ -336,6 +336,29 @@
 		previewTimer = setTimeout(preview, typeof delay === 'number' ? delay : 250);
 	}
 
+	function customLineIcon(type) {
+		const icon = document.createElement('span');
+		icon.className = 'hfc-custom-line-icon';
+		icon.setAttribute('aria-hidden', 'true');
+		const svgNamespace = 'http://www.w3.org/2000/svg';
+		const svg = document.createElementNS(svgNamespace, 'svg');
+		svg.setAttribute('viewBox', '0 0 32 32');
+		const addPath = function (d) {
+			const path = document.createElementNS(svgNamespace, 'path');
+			path.setAttribute('d', d);
+			svg.appendChild(path);
+		};
+		if (type === 'fee') {
+			addPath('M8 4h13a3 3 0 0 1 3 3v21l-4-2-4 2-4-2-4 2V4z');
+			addPath('M12 10h8M12 14h8M12 18h5');
+		} else {
+			addPath('M16 13v11M13 28h6');
+			addPath('M14 9h4v4h-4zM14 11c-5-5-10-3-8 1 1 2 5 2 8 1M18 11c5-5 10-3 8 1-1 2-5 2-8 1M15 10c-2-5 0-8 3-7 2 1 1 5-1 7');
+		}
+		icon.appendChild(svg);
+		return icon;
+	}
+
 	search.addEventListener('input', function () {
 		if (!syncingShortcutQuery) syncSearchShortcutSelections();
 		clearTimeout(timer);
@@ -856,13 +879,7 @@
 		const title = document.createElement('strong');
 		title.textContent = name;
 		details.append(title, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
-		if (type === 'fee') {
-			const icon = document.createElement('span');
-			icon.className = 'hfc-custom-fee-icon';
-			icon.textContent = '£';
-			icon.setAttribute('aria-hidden', 'true');
-			line.appendChild(icon);
-		}
+		line.appendChild(customLineIcon(type));
 		line.appendChild(details);
 		nameCell.appendChild(line);
 		[['type', type], ['name', name], ['amount', amount]].forEach(function (pair) {
