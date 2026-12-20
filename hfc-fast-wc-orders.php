@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.79
+ * Version: 1.3.81
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -458,6 +458,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	}
 	check_ajax_referer( 'hfc_fast_order_products', 'nonce' );
 	$term = isset( $_GET['term'] ) && is_string( $_GET['term'] ) ? sanitize_text_field( wp_unslash( $_GET['term'] ) ) : '';
+	$non_led = isset( $_GET['non_led'] ) && is_string( $_GET['non_led'] ) && '1' === sanitize_text_field( wp_unslash( $_GET['non_led'] ) );
 	if ( '' === $term ) {
 		$popular = get_option( 'hfc_fast_order_popular', array() );
 		$ids     = is_array( $popular ) ? array_keys( $popular ) : array();
@@ -469,7 +470,9 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		$product = hfc_fast_order_product( $id );
 		if ( $product ) {
 			$data = hfc_fast_order_product_data( $product );
-			if ( ! hfc_fast_order_is_excluded_search_product( $data ) ) {
+			$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
+			$is_led      = hfc_fast_order_is_led_search_product( $data );
+			if ( ! $is_excluded && ( ! $non_led || ! $is_led ) ) {
 				$results[] = $data;
 			}
 		}
@@ -1030,6 +1033,7 @@ function hfc_fast_order_page() {
 		.hfc-product-search #hfc-search-clear{flex:0 0 auto;margin:0}
 		.hfc-search-shortcut-row{display:flex;gap:4px}
 		.hfc-search-shortcut-row .button{flex:1 1 0;min-height:24px;margin:0;padding:0 5px;line-height:22px}
+		.hfc-search-shortcut-row .button[aria-pressed=true]{background:#2271b1;border-color:#2271b1;color:#fff;box-shadow:none}
 		#hfc-customer-results{max-height:250px;overflow-y:auto;background:#fff;border:1px solid #c3c4c7;border-top:0;box-shadow:0 2px 6px rgba(0,0,0,.16)}
 		#hfc-customer-results:empty{display:none;border:0;box-shadow:none}
 		#hfc-customer-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
@@ -1104,6 +1108,7 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small" data-hfc-search-term="Fan">Fan</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Drop rod">Drop rod</button>
 							<button type="button" class="button button-small" data-hfc-search-term="LED">LED</button>
+							<button type="button" class="button button-small" data-hfc-non-led aria-pressed="false">Non-LED</button>
 							<button type="button" class="button button-small" data-hfc-search-term="wall fan">wall fan</button>
 							<button type="button" class="button button-small" data-hfc-search-term="control">control</button>
 						</div>
@@ -1117,6 +1122,13 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small" data-hfc-search-term='52"'>52"</button>
 							<button type="button" class="button button-small" data-hfc-search-term='60"'>60"</button>
 							<button type="button" class="button button-small" data-hfc-search-term='72"'>72"</button>
+						</div>
+						<div class="hfc-search-shortcut-row">
+							<button type="button" class="button button-small" data-hfc-search-term="Black">Black</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Chrome">Chrome</button>
+							<button type="button" class="button button-small" data-hfc-search-term="White">White</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Brass">Brass</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Bronze">Bronze</button>
 						</div>
 					</div>
 					<p id="hfc-search-status" aria-live="polite"></p>
@@ -1237,7 +1249,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.79', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.81', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
