@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.116
+ * Version: 1.3.118
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -427,7 +427,7 @@ function hfc_fast_order_search_categories_match( array $data, string $term ): bo
 	$rules = array(
 		'drop rod' => '/\bdrop\s+rod(?:s)?\b/',
 		'wall fan' => '/\bwall\s+fan(?:s)?\b/',
-		'hugger fan' => '/\bhugger\s+fan(?:s)?\b/',
+		'hugger' => '/\bhugger\s+fan(?:s)?\b/',
 		'control'  => '/\bcontrol(?:s)?\b/',
 		'fan'      => '/\bfan(?:s)?\b/',
 	);
@@ -446,6 +446,12 @@ function hfc_fast_order_is_accessory_search_product( array $data ): bool {
 		(string) ( $data['sku'] ?? '' ),
 	) );
 	return 1 === preg_match( '/\b(?:drop\s*rod|extension\s+rod|wall\s+control|remote\s+control|receiver|downrod)\b/i', $searchable );
+}
+
+function hfc_fast_order_sku_family_key( array $data ): string {
+	$sku = strtoupper( (string) ( $data['sku'] ?? '' ) );
+	$sku = preg_replace( '/NON[\s-]*LED|NLED|LED/i', '', $sku );
+	return (string) preg_replace( '/[^A-Z0-9]/', '', (string) $sku );
 }
 
 function hfc_fast_order_invalidate_product_search_cache(): void {
@@ -590,7 +596,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v13_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v14_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -610,6 +616,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		$candidates = hfc_fast_order_search_catalog();
 	}
 	$results = array();
+	$matched_family_keys = array();
 	foreach ( $candidates as $data ) {
 		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
@@ -617,6 +624,26 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
 		if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) && hfc_fast_order_search_categories_match( $data, $term ) ) {
 			$results[] = $data;
+			$family_key = hfc_fast_order_sku_family_key( $data );
+			if ( '' !== $family_key ) {
+				$matched_family_keys[ $family_key ] = true;
+			}
+		}
+	}
+	$seen_ids = array_fill_keys( array_map( 'absint', array_column( $results, 'id' ) ), true );
+	foreach ( $candidates as $data ) {
+		$id = absint( $data['id'] ?? 0 );
+		$family_key = hfc_fast_order_sku_family_key( $data );
+		if ( isset( $seen_ids[ $id ] ) || '' === $family_key || ! isset( $matched_family_keys[ $family_key ] ) ) {
+			continue;
+		}
+		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
+		$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
+		$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
+		if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) ) {
+			$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
+			$results[] = $data;
+			$seen_ids[ $id ] = true;
 		}
 	}
 	if ( '' !== $term && 1 !== preg_match( '/\bLED\b/i', $term ) ) {
@@ -1264,11 +1291,11 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small hfc-search-row-clear" data-hfc-search-row-clear aria-label="Clear brand selection" title="Clear brand selection">×</button>
 						</div>
 						<div class="hfc-search-shortcut-row">
+							<button type="button" class="button button-small" data-hfc-search-term="Hugger">Hugger</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Fan">Fan</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Drop rod">Drop rod</button>
 							<button type="button" class="button button-small" data-hfc-search-term="LED">LED</button>
 							<button type="button" class="button button-small" data-hfc-search-term="wall fan">wall fan</button>
-							<button type="button" class="button button-small" data-hfc-search-term="Hugger Fan">Hugger Fan</button>
 							<button type="button" class="button button-small" data-hfc-search-term="control">control</button>
 							<button type="button" class="button button-small hfc-search-row-clear" data-hfc-search-row-clear aria-label="Clear product type selection" title="Clear product type selection">×</button>
 						</div>
@@ -1422,7 +1449,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.116', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.118', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
