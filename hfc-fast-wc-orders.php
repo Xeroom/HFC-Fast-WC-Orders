@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.99
+ * Version: 1.3.101
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -128,17 +128,13 @@ function hfc_fast_order_product_family_ids( array $ids ): array {
 	return array_values( array_unique( array_map( 'absint', $family_ids ) ) );
 }
 
-function hfc_fast_order_partial_sku_ids( string $term ): array {
-	$term = strtolower( trim( $term ) );
-	if ( 3 > strlen( $term ) || 1 !== preg_match( '/^[a-z0-9_-]+$/i', $term ) ) {
-		return array();
-	}
+function hfc_fast_order_search_catalog(): array {
 	$version   = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-	$cache_key = 'hfc_product_sku_index_' . $version;
-	$index     = get_transient( $cache_key );
-	if ( ! is_array( $index ) ) {
-		$index = array();
-		$ids   = wc_get_products( array(
+	$cache_key = 'hfc_product_search_catalog_' . $version;
+	$catalog   = get_transient( $cache_key );
+	if ( ! is_array( $catalog ) ) {
+		$catalog = array();
+		$ids     = wc_get_products( array(
 			'type'   => array( 'simple', 'variable', 'variation' ),
 			'limit'  => -1,
 			'return' => 'ids',
@@ -146,20 +142,13 @@ function hfc_fast_order_partial_sku_ids( string $term ): array {
 		) );
 		foreach ( $ids as $id ) {
 			$product = hfc_fast_order_product( $id );
-			$sku     = $product ? strtolower( (string) $product->get_sku( 'edit' ) ) : '';
-			if ( '' !== $sku ) {
-				$index[] = array( 'id' => absint( $id ), 'sku' => $sku );
+			if ( $product ) {
+				$catalog[] = hfc_fast_order_product_data( $product );
 			}
 		}
-		set_transient( $cache_key, $index, 30 * MINUTE_IN_SECONDS );
+		set_transient( $cache_key, $catalog, 30 * MINUTE_IN_SECONDS );
 	}
-	$matches = array();
-	foreach ( $index as $entry ) {
-		if ( isset( $entry['sku'], $entry['id'] ) && str_contains( (string) $entry['sku'], $term ) ) {
-			$matches[] = absint( $entry['id'] );
-		}
-	}
-	return $matches;
+	return $catalog;
 }
 
 function hfc_fast_order_attr_value( $product, $keys ) {
@@ -600,40 +589,32 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v9_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v10_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
 		}
 	}
+	$candidates = array();
 	if ( '' === $term ) {
 		$popular = get_option( 'hfc_fast_order_popular', array() );
 		$ids     = is_array( $popular ) ? array_keys( $popular ) : array();
-	} else {
-		$ids = WC_Data_Store::load( 'product' )->search_products( $term, '', true, false );
-		$ids = array_values( array_unique( array_merge( $ids, hfc_fast_order_partial_sku_ids( $term ) ) ) );
-		$broad_term = hfc_fast_order_broad_search_term( $term );
-		if ( '' !== $broad_term && $broad_term !== $term ) {
-			$ids = array_values( array_unique( array_merge(
-				$ids,
-				WC_Data_Store::load( 'product' )->search_products( $broad_term, '', true, false )
-			) ) );
+		foreach ( $ids as $id ) {
+			$product = hfc_fast_order_product( $id );
+			if ( $product ) {
+				$candidates[] = hfc_fast_order_product_data( $product );
+			}
 		}
-	}
-	if ( '' !== $term ) {
-		$ids = hfc_fast_order_product_family_ids( $ids );
+	} else {
+		$candidates = hfc_fast_order_search_catalog();
 	}
 	$results = array();
-	foreach ( $ids as $id ) {
-		$product = hfc_fast_order_product( $id );
-		if ( $product ) {
-			$data = hfc_fast_order_product_data( $product );
-			$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
-			$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
-			$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
-			if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) && hfc_fast_order_search_categories_match( $data, $term ) ) {
-				$results[] = $data;
-			}
+	foreach ( $candidates as $data ) {
+		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
+		$is_accessory = hfc_fast_order_is_accessory_search_product( $data );
+		$fan_requested = 1 === preg_match( '/(?:^|\s)fan(?:\s|$)/i', $term );
+		if ( ! $is_excluded && ( ! $fan_requested || ! $is_accessory ) && hfc_fast_order_search_data_matches( $data, $term ) && hfc_fast_order_search_categories_match( $data, $term ) ) {
+			$results[] = $data;
 		}
 	}
 	if ( '' !== $term && 1 !== preg_match( '/\bLED\b/i', $term ) ) {
@@ -1163,7 +1144,7 @@ function hfc_fast_order_page() {
 		#hfc-postcode-status:empty{display:none}
 		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
-		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:8px;border-bottom:1px solid #eee}
+		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:4px 8px;border-bottom:1px solid #eee}
 		#hfc-items-table col:nth-child(2){width:165px}
 		#hfc-items-table col:nth-child(3){width:85px}
 		#hfc-items-table col:nth-child(4){width:75px}
@@ -1180,13 +1161,13 @@ function hfc_fast_order_page() {
 		#hfc-items-table .hfc-line-discount label:nth-child(2){margin-left:-6px}
 		#hfc-items-table .hfc-line-discount label:nth-child(2) span{border-radius:0 4px 4px 0}
 		#hfc-items-table .hfc-line-discount label input{position:absolute;opacity:0;pointer-events:none}
-		#hfc-items-table .hfc-line-discount label span{display:inline-flex;min-width:34px;height:30px;align-items:center;justify-content:center;border:1px solid #8c8f94;background:#fff;color:#2271b1;font-weight:600}
+		#hfc-items-table .hfc-line-discount label span{display:inline-flex;min-width:34px;height:24px;align-items:center;justify-content:center;border:1px solid #8c8f94;background:#fff;color:#2271b1;font-weight:600}
 		#hfc-items-table .hfc-line-discount label input:checked+span{border-color:#2271b1;background:#2271b1;color:#fff}
 		#hfc-items-table .hfc-line-discount label input:focus-visible+span{outline:2px solid #72aee6;outline-offset:1px}
-		#hfc-items-table .hfc-discount-input{width:76px!important;height:30px;appearance:textfield;-moz-appearance:textfield}
+		#hfc-items-table .hfc-discount-input{width:76px!important;height:24px;appearance:textfield;-moz-appearance:textfield}
 		#hfc-items-table .hfc-discount-input::-webkit-inner-spin-button,#hfc-items-table .hfc-discount-input::-webkit-outer-spin-button{margin:0;appearance:none;-webkit-appearance:none}
 		#hfc-items-table .hfc-line-gross{color:#646970;background:#f0f0f1}
-		#hfc-items-table .hfc-remove-line{width:28px;min-width:28px;padding:0!important;font-size:18px;line-height:26px;text-align:center}
+		#hfc-items-table .hfc-remove-line{width:24px;min-width:24px;height:24px;padding:0!important;font-size:16px;line-height:22px;text-align:center}
 		.hfc-custom-line{display:flex;align-items:center;gap:12px}
 		.hfc-custom-line-icon{display:inline-flex;flex:0 0 48px;width:48px;height:48px;align-items:center;justify-content:center;border-radius:4px;background:#f0f0f1;color:#2271b1}
 		.hfc-custom-line-icon svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
@@ -1214,7 +1195,8 @@ function hfc_fast_order_page() {
 		#hfc-items-table tbody td:first-child{text-align:left;white-space:normal}
 		#hfc-items-table tfoot th{text-align:right;font-weight:400;vertical-align:top;white-space:normal;padding-top:4px;padding-bottom:4px;line-height:1.25}
 		#hfc-items-table tfoot td{vertical-align:top;padding-top:4px;padding-bottom:4px;line-height:1.25}
-		#hfc-items-table tfoot input[type=text],#hfc-items-table tfoot input[type=number]{width:110px}
+		#hfc-items-table tfoot input[type=text],#hfc-items-table tfoot input[type=number]{box-sizing:border-box;width:110px;height:28px;min-height:28px;padding:2px 6px;line-height:22px}
+		#hfc-items-table tbody input[type=number]{box-sizing:border-box;height:28px;min-height:28px;padding:2px 6px;line-height:22px}
 		#hfc-items-table tfoot th label{display:inline-block}
 		#hfc-discount-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 		#hfc-discount-controls label{display:inline-flex;align-items:center;gap:4px;width:auto;margin:0;text-align:left}
@@ -1433,7 +1415,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.99', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.101', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
