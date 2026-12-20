@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.70
+ * Version: 1.3.71
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -244,6 +244,15 @@ function hfc_fast_order_model_term( $product, $brand ): string {
 	return '';
 }
 
+function hfc_fast_order_variation_values( $product ): array {
+	if ( ! $product->is_type( 'variation' ) || ! function_exists( 'wc_get_formatted_variation' ) ) {
+		return array();
+	}
+	$formatted = wc_get_formatted_variation( $product, true, false, false );
+	$formatted = html_entity_decode( wp_strip_all_tags( (string) $formatted ), ENT_QUOTES, get_bloginfo( 'charset' ) );
+	return '' !== trim( $formatted ) ? array( trim( $formatted ) ) : array();
+}
+
 function hfc_fast_order_short_name( $product ) {
 	$brand = hfc_fast_order_attr_value( $product, array( 'brand', 'brands', 'product-brand' ) );
 	if ( '' === $brand ) {
@@ -263,9 +272,14 @@ function hfc_fast_order_short_name( $product ) {
 		$model = hfc_fast_order_model_term( $product, $brand );
 	}
 	$parts = array( $brand, $model );
-	$parts[] = hfc_fast_order_variation_attr_value( $product, 'size' );
-	$parts[] = hfc_fast_order_variation_attr_value( $product, 'motor' );
-	$parts[] = hfc_fast_order_variation_attr_value( $product, 'blades' );
+	$variation_values = hfc_fast_order_variation_values( $product );
+	if ( $variation_values ) {
+		$parts = array_merge( $parts, $variation_values );
+	} else {
+		$parts[] = hfc_fast_order_variation_attr_value( $product, 'size' );
+		$parts[] = hfc_fast_order_variation_attr_value( $product, 'motor' );
+		$parts[] = hfc_fast_order_variation_attr_value( $product, 'blades' );
+	}
 	$parts   = array_values( array_filter( $parts, 'strlen' ) );
 	$sku     = hfc_fast_order_sku( $product );
 	return html_entity_decode( wp_strip_all_tags( $sku . ( $parts ? ' - ' . implode( ', ', $parts ) : '' ) ), ENT_QUOTES, get_bloginfo( 'charset' ) );
@@ -999,10 +1013,10 @@ function hfc_fast_order_page() {
 		#hfc-discount-controls label{display:inline-flex;align-items:center;gap:4px;width:auto;margin:0;text-align:left}
 		#hfc-discount-controls input[type=radio]{width:16px;min-width:16px;margin:0}
 		#hfc-discount-controls input[type=number]{flex:0 0 110px;margin:0}
-		#hfc-summary{box-sizing:border-box;margin-top:6px;padding:4px 70px 4px 0}
-		#hfc-summary table{width:260px;margin-left:auto;border-collapse:collapse}
-		#hfc-summary th{text-align:right;font-weight:400;padding:2px 16px;line-height:1.2}
-		#hfc-summary td{text-align:right;font-weight:700;padding:2px 0;min-width:110px;line-height:1.2}
+		#hfc-summary{box-sizing:border-box;display:flex;justify-content:flex-end;margin-top:6px;padding:4px 56px 4px 0}
+		#hfc-summary table{width:240px;max-width:240px;min-width:240px;table-layout:fixed;margin:0;border-collapse:collapse}
+		#hfc-summary th{width:130px;text-align:right;font-weight:400;padding:2px 12px;line-height:1.2}
+		#hfc-summary td{width:110px;text-align:right;font-weight:700;padding:2px 0;min-width:110px;line-height:1.2}
 		#hfc-summary tr:first-child th,#hfc-summary tr:first-child td{border-top:1px solid #8c8f94;border-bottom:1px solid #8c8f94;padding-top:4px;padding-bottom:4px}
 		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{border-top:1px solid #8c8f94;border-bottom:3px double #1d2327;padding-top:6px;padding-bottom:4px;font-weight:700}
 		#hfc-items-table tfoot #hfc-rates{padding-left:0;text-align:left;white-space:normal}
@@ -1160,7 +1174,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.70', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.71', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
