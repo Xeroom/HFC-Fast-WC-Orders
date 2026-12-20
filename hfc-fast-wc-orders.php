@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.114
+ * Version: 1.3.116
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -427,6 +427,7 @@ function hfc_fast_order_search_categories_match( array $data, string $term ): bo
 	$rules = array(
 		'drop rod' => '/\bdrop\s+rod(?:s)?\b/',
 		'wall fan' => '/\bwall\s+fan(?:s)?\b/',
+		'hugger fan' => '/\bhugger\s+fan(?:s)?\b/',
 		'control'  => '/\bcontrol(?:s)?\b/',
 		'fan'      => '/\bfan(?:s)?\b/',
 	);
@@ -1258,6 +1259,7 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small" data-hfc-search-term="MrKen">MrKen</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Matthews">Matthews</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Casa">Casa</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Henley">Henley</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Hunter">Hunter</button>
 							<button type="button" class="button button-small hfc-search-row-clear" data-hfc-search-row-clear aria-label="Clear brand selection" title="Clear brand selection">×</button>
 						</div>
@@ -1266,6 +1268,7 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small" data-hfc-search-term="Drop rod">Drop rod</button>
 							<button type="button" class="button button-small" data-hfc-search-term="LED">LED</button>
 							<button type="button" class="button button-small" data-hfc-search-term="wall fan">wall fan</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Hugger Fan">Hugger Fan</button>
 							<button type="button" class="button button-small" data-hfc-search-term="control">control</button>
 							<button type="button" class="button button-small hfc-search-row-clear" data-hfc-search-row-clear aria-label="Clear product type selection" title="Clear product type selection">×</button>
 						</div>
@@ -1419,7 +1422,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.114', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.116', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
