@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.62
+ * Version: 1.3.65
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -562,6 +562,10 @@ function hfc_fast_order_default_rate( $rates ) {
 	return $rates ? array_key_first( $rates ) : '';
 }
 
+function hfc_fast_order_line_discount_amount( $subtotal, $value, $type ): float {
+	return 'percent' === $type ? round( (float) $subtotal * (float) $value / 100, wc_get_price_decimals() ) : (float) $value;
+}
+
 function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true ) {
 	$f = $data['fields'];
 	$order->set_address( $f, 'billing' );
@@ -578,7 +582,7 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 			if ( 'fixed' === $item[3] && $item[2] > $subtotal ) {
 				throw new Exception( 'A fixed discount cannot exceed the product line total.' );
 			}
-			$discount = 'percent' === $item[3] ? $subtotal * $item[2] / 100 : $item[2];
+			$discount = hfc_fast_order_line_discount_amount( $subtotal, $item[2], $item[3] );
 			$total = $subtotal - $discount;
 			$order_item->set_total( wc_format_decimal( $total ) );
 			$order_item->add_meta_data( '_hfc_line_discount', wc_format_decimal( $discount ) );
@@ -599,7 +603,7 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 			$product_item->set_tax_class( $line['taxable'] ? '' : 'zero-rate' );
 			$product_item->set_subtotal( wc_format_decimal( $line['amount'] * $line['qty'] ) );
 			$subtotal = (float) $line['amount'] * $line['qty'];
-			$discount = 'percent' === $line['discount_type'] ? $subtotal * $line['discount'] / 100 : $line['discount'];
+			$discount = hfc_fast_order_line_discount_amount( $subtotal, $line['discount'], $line['discount_type'] );
 			$total    = $subtotal - $discount;
 			$product_item->set_total( wc_format_decimal( $total ) );
 			$product_item->add_meta_data( '_hfc_custom', $index );
@@ -682,20 +686,33 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		hfc_fast_order_build( $order, $data, $rates, $notices, false );
 		$lines  = array();
 		$custom = array();
+		$catalog_discounts = array();
+		foreach ( $data['items'] as $item ) {
+			$catalog_discounts[ $item[0]->get_id() ] = array( $item[2], $item[3] );
+		}
 		foreach ( $order->get_items() as $line ) {
 			$qty   = max( 1, $line->get_quantity() );
+			$id    = (int) ( $line->get_variation_id() ? $line->get_variation_id() : $line->get_product_id() );
+			$discount = 0.0;
+			$custom_id = (int) $line->get_meta( '_hfc_custom' );
+			if ( '' !== (string) $line->get_meta( '_hfc_custom' ) && isset( $data['custom'][ $custom_id ] ) ) {
+				$custom_line = $data['custom'][ $custom_id ];
+				$discount = hfc_fast_order_line_discount_amount( $line->get_subtotal(), $custom_line['discount'], $custom_line['discount_type'] );
+			} elseif ( isset( $catalog_discounts[ $id ] ) ) {
+				$discount = hfc_fast_order_line_discount_amount( $line->get_subtotal(), $catalog_discounts[ $id ][0], $catalog_discounts[ $id ][1] );
+			}
 			$entry = array(
 				'price'    => hfc_fast_order_money( (float) $line->get_subtotal() / $qty ),
 				'subtotal' => hfc_fast_order_money( $line->get_subtotal() ),
-				'discount' => hfc_fast_order_money( $line->get_meta( '_hfc_line_discount' ) ),
-				'total'    => hfc_fast_order_money( $line->get_total() ),
+				'discount' => hfc_fast_order_money( $discount ),
+				'total'    => hfc_fast_order_money( (float) $line->get_subtotal() - $discount ),
 				'tax'      => hfc_fast_order_money( $line->get_total_tax() ),
 				'gross'    => hfc_fast_order_money( (float) $line->get_total() + (float) $line->get_total_tax() ),
 			);
 			if ( '' !== (string) $line->get_meta( '_hfc_custom' ) ) {
-				$custom[ (int) $line->get_meta( '_hfc_custom' ) ] = $entry;
+				$custom[ $custom_id ] = $entry;
 			} else {
-				$lines[] = array( 'id' => (int) ( $line->get_variation_id() ? $line->get_variation_id() : $line->get_product_id() ) ) + $entry;
+				$lines[] = array( 'id' => $id ) + $entry;
 			}
 		}
 		$fees      = 0.0;
@@ -867,7 +884,8 @@ function hfc_fast_order_page() {
 		#hfc-items-table .hfc-line-discount label span{display:inline-flex;min-width:34px;height:30px;align-items:center;justify-content:center;border:1px solid #8c8f94;background:#fff;color:#2271b1;font-weight:600}
 		#hfc-items-table .hfc-line-discount label input:checked+span{border-color:#2271b1;background:#2271b1;color:#fff}
 		#hfc-items-table .hfc-line-discount label input:focus-visible+span{outline:2px solid #72aee6;outline-offset:1px}
-		#hfc-items-table .hfc-discount-input{width:76px!important;height:30px}
+		#hfc-items-table .hfc-discount-input{width:76px!important;height:30px;appearance:textfield;-moz-appearance:textfield}
+		#hfc-items-table .hfc-discount-input::-webkit-inner-spin-button,#hfc-items-table .hfc-discount-input::-webkit-outer-spin-button{margin:0;appearance:none;-webkit-appearance:none}
 		#hfc-items-table .hfc-line-gross{color:#646970;background:#f0f0f1}
 		#hfc-items-table .hfc-remove-line{width:28px;min-width:28px;padding:0!important;font-size:18px;line-height:26px;text-align:center}
 		.hfc-custom-line{display:flex;align-items:center;gap:12px}
@@ -881,27 +899,27 @@ function hfc_fast_order_page() {
 		#hfc-customer-results:empty{display:none;border:0;box-shadow:none}
 		#hfc-customer-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
 		#hfc-customer-results .button:hover,#hfc-customer-results .button:focus{background:#2271b1;color:#fff}
-		#hfc-items-table thead th{background:#f6f7f7}
+		#hfc-items-table thead th{background:#f6f7f7;line-height:1.25;white-space:normal!important}
 		#hfc-items-table th:nth-child(n+2),#hfc-items-table td:nth-child(n+2){text-align:right;white-space:nowrap}
 		#hfc-items-table tbody td:first-child{text-align:left;white-space:normal}
-		#hfc-items-table tfoot th{text-align:right;font-weight:400;vertical-align:top;white-space:normal}
-		#hfc-items-table tfoot td{vertical-align:top}
+		#hfc-items-table tfoot th{text-align:right;font-weight:400;vertical-align:top;white-space:normal;padding-top:4px;padding-bottom:4px;line-height:1.25}
+		#hfc-items-table tfoot td{vertical-align:top;padding-top:4px;padding-bottom:4px;line-height:1.25}
 		#hfc-items-table tfoot input[type=text],#hfc-items-table tfoot input[type=number]{width:110px}
 		#hfc-items-table tfoot th label{display:inline-block}
-		#hfc-discount-controls{display:flex;align-items:center;justify-content:flex-end;gap:12px}
+		#hfc-discount-controls{display:flex;align-items:center;justify-content:flex-end;gap:8px}
 		#hfc-discount-controls label{display:inline-flex;align-items:center;gap:4px;width:auto;margin:0;text-align:left}
 		#hfc-discount-controls input[type=radio]{width:16px;min-width:16px;margin:0}
 		#hfc-discount-controls input[type=number]{flex:0 0 110px;margin:0}
-		#hfc-summary{box-sizing:border-box;margin-top:12px;padding:12px 70px 12px 0}
+		#hfc-summary{box-sizing:border-box;margin-top:6px;padding:4px 70px 4px 0}
 		#hfc-summary table{width:330px;margin-left:auto;border-collapse:collapse}
-		#hfc-summary th{text-align:right;font-weight:400;padding:5px 16px}
-		#hfc-summary td{text-align:right;font-weight:700;padding:5px 0;min-width:110px}
-		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{padding-top:12px;font-weight:700}
+		#hfc-summary th{text-align:right;font-weight:400;padding:2px 16px;line-height:1.2}
+		#hfc-summary td{text-align:right;font-weight:700;padding:2px 0;min-width:110px;line-height:1.2}
+		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{padding-top:6px;font-weight:700}
 		#hfc-items-table tfoot #hfc-rates{padding-left:0;text-align:left;white-space:normal}
 		#hfc-rates strong,#hfc-ship-info,#hfc-rate-list{display:block}
 		#hfc-rates strong,#hfc-ship-info,#hfc-items-table #hfc-rates label{width:285px;margin-left:auto}
 		#hfc-ship-info{text-align:left}
-		#hfc-items-table #hfc-rates label{display:flex;align-items:center;justify-content:flex-start;gap:8px;min-height:32px;margin-top:4px;margin-bottom:4px;text-align:left;box-sizing:border-box}
+		#hfc-items-table #hfc-rates label{display:flex;align-items:center;justify-content:flex-start;gap:6px;min-height:24px;margin-top:1px;margin-bottom:1px;text-align:left;box-sizing:border-box}
 		#hfc-items-table #hfc-rates .hfc-manual-shipping span{flex:0 0 auto;white-space:nowrap}
 		#hfc-items-table #hfc-rates input[type=radio]{flex:0 0 auto;width:16px;min-width:16px;margin:0}
 		#hfc-items-table #hfc-rates input[type=number]{flex:0 0 110px;width:110px;margin:0 0 0 4px}
@@ -961,7 +979,7 @@ function hfc_fast_order_page() {
 				<div id="hfc-order-column">
 				<table id="hfc-items-table">
 					<colgroup><col><col><col><col><col><col><col><col><col><col></colgroup>
-					<thead><tr><th>Item</th><th>Line discount</th><th>Price</th><th>Qty</th><th>Total before discount</th><th>Discount amount</th><th>Net after discount</th><th>VAT</th><th>Total inc</th><th></th></tr></thead>
+					<thead><tr><th>Item</th><th title="Line discount">Discount</th><th>Price</th><th>Qty</th><th title="Total before discount">Before disc.</th><th title="Discount amount">Disc. amt.</th><th title="Net after discount">After disc.</th><th>VAT</th><th title="Total including VAT">Inc. total</th><th></th></tr></thead>
 					<tbody id="hfc-items"><tr id="hfc-empty"><td colspan="10">No products added.</td></tr></tbody>
 					<tfoot>
 						<tr><th colspan="4"><label for="hfc-coupons">Coupons</label> <input id="hfc-coupons" type="text" name="coupons" placeholder="Code(s), comma separated"><div id="hfc-coupon-notices" class="hfc-notice" aria-live="polite"></div></th><td></td><td id="hfc-coupon"></td><td></td><td id="hfc-coupon-tax"></td><td id="hfc-coupon-inc"></td><td></td></tr>
@@ -1052,7 +1070,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.62', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.65', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
