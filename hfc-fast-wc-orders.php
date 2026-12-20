@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.113
+ * Version: 1.3.114
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -404,6 +404,9 @@ function hfc_fast_order_search_data_matches( array $data, string $term ): bool {
 	}
 	$searchable = strtolower( (string) preg_replace( '/[^a-z0-9]+/i', ' ', implode( ' ', $parts ) ) );
 	$sku        = strtolower( (string) ( $data['sku'] ?? '' ) );
+	if ( 1 === preg_match( '/\bbarnwood\b/i', $searchable ) ) {
+		$searchable .= ' grey';
+	}
 	if ( 1 === preg_match( '/\bmaple\b/i', $searchable ) ) {
 		$searchable .= ' light wood';
 	}
@@ -1292,7 +1295,7 @@ function hfc_fast_order_page() {
 							<button type="button" class="button button-small" data-hfc-search-term="Walnut">Walnut</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Oak">Oak</button>
 							<button type="button" class="button button-small" data-hfc-search-term="Light wood">Light wood / Maple</button>
-							<button type="button" class="button button-small" data-hfc-search-term="Grey">Grey</button>
+							<button type="button" class="button button-small" data-hfc-search-term="Grey">Grey / Barnwood</button>
 							<button type="button" class="button button-small" data-hfc-search-term="White">White</button>
 							<button type="button" class="button button-small hfc-search-row-clear" data-hfc-search-row-clear aria-label="Clear blade finish selection" title="Clear blade finish selection">×</button>
 						</div>
@@ -1416,7 +1419,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.113', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.114', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
