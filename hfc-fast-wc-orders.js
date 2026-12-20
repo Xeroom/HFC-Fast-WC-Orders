@@ -12,7 +12,8 @@
 	let previewTimer;
 	let previewSequence = 0;
 	let shippingChoiceTouched = false;
-	let nonLedOnly = false;
+	let syncingShortcutQuery = false;
+	const shortcutSelections = new Map();
 
 	function post(action, body) {
 		body.set('action', action);
@@ -24,11 +25,8 @@
 			});
 	}
 
-	function get(action, term, extra) {
+	function get(action, term) {
 		const params = new URLSearchParams({ action: action, nonce: hfcFastOrder.nonce, term: term });
-		Object.entries(extra || {}).forEach(function (entry) {
-			params.set(entry[0], entry[1]);
-		});
 		return fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
 			.then(function (response) {
 				if (!response.ok) throw new Error('Request failed');
@@ -171,11 +169,11 @@
 	function loadProducts() {
 		const current = ++sequence;
 		status.textContent = 'Loading products…';
-		get('hfc_fast_order_products', search.value.trim(), { non_led: nonLedOnly ? '1' : '0' })
+		get('hfc_fast_order_products', search.value.trim())
 			.then(function (response) {
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
-				if (!nonLedOnly && !/\bLED\b/i.test(search.value)) {
+				if (!/\bLED\b/i.test(search.value)) {
 					response.data.sort(function (first, second) {
 						return Number(first.is_led) - Number(second.is_led);
 					});
@@ -339,48 +337,98 @@
 	}
 
 	search.addEventListener('input', function () {
-		if (/\bLED\b/i.test(search.value) && !/\bNon-LED\b/i.test(search.value)) setNonLedOnly(false);
+		if (!syncingShortcutQuery) syncSearchShortcutSelections();
 		clearTimeout(timer);
 		sequence++;
 		timer = setTimeout(loadProducts, 250);
 	});
 
-	const nonLedButton = document.querySelector('[data-hfc-non-led]');
-
-	function setNonLedOnly(enabled) {
-		nonLedOnly = enabled;
-		nonLedButton.setAttribute('aria-pressed', enabled ? 'true' : 'false');
-	}
-
 	document.getElementById('hfc-search-clear').addEventListener('click', function () {
 		clearTimeout(timer);
 		search.value = '';
-		setNonLedOnly(false);
+		syncSearchShortcutSelections();
 		sequence++;
 		loadProducts();
 		search.focus();
 	});
 
+	function escapeRegExp(value) {
+		return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+	}
+
+	function queryHasTerm(query, term) {
+		return new RegExp('(?:^|\\s)' + escapeRegExp(term) + '(?=\\s|$)', 'i').test(query);
+	}
+
+	function removeAllShortcutTerms(query) {
+		const buttons = Array.from(document.querySelectorAll('[data-hfc-search-term]'));
+		buttons.sort(function (first, second) {
+			return second.dataset.hfcSearchTerm.length - first.dataset.hfcSearchTerm.length;
+		});
+		return buttons.reduce(function (value, button) {
+			const pattern = '(?:^|\\s)' + escapeRegExp(button.dataset.hfcSearchTerm) + '(?=\\s|$)';
+			return value.replace(new RegExp(pattern, 'gi'), ' ');
+		}, query).replace(/\s+/g, ' ').trim();
+	}
+
+	function syncSearchShortcutSelections() {
+		const query = search.value.trim();
+		shortcutSelections.clear();
+		document.querySelectorAll('.hfc-search-shortcut-row').forEach(function (row) {
+			const buttons = Array.from(row.querySelectorAll('[data-hfc-search-term]'));
+			const active = buttons
+				.filter(function (button) { return queryHasTerm(query, button.dataset.hfcSearchTerm); })
+				.sort(function (first, second) {
+					return second.dataset.hfcSearchTerm.length - first.dataset.hfcSearchTerm.length;
+				})[0];
+			if (active) shortcutSelections.set(row, active);
+			buttons.forEach(function (button) {
+				button.setAttribute('aria-pressed', button === active ? 'true' : 'false');
+			});
+		});
+	}
+
+	function updateSearchFromShortcutSelections() {
+		const base = removeAllShortcutTerms(search.value.trim());
+		const terms = [];
+		document.querySelectorAll('.hfc-search-shortcut-row').forEach(function (row) {
+			const selected = shortcutSelections.get(row);
+			if (selected && !terms.some(function (term) {
+				return term.toLowerCase() === selected.dataset.hfcSearchTerm.toLowerCase();
+			})) {
+				terms.push(selected.dataset.hfcSearchTerm);
+			}
+		});
+		syncingShortcutQuery = true;
+		search.value = terms.length ? (base ? base + ' ' : '') + terms.join(' ') : base;
+		search.dispatchEvent(new Event('input', { bubbles: true }));
+		syncingShortcutQuery = false;
+		const query = search.value.trim();
+		document.querySelectorAll('.hfc-search-shortcut-row').forEach(function (row) {
+			const selected = shortcutSelections.get(row);
+			row.querySelectorAll('[data-hfc-search-term]').forEach(function (button) {
+				button.setAttribute('aria-pressed', button === selected && queryHasTerm(query, button.dataset.hfcSearchTerm) ? 'true' : 'false');
+			});
+		});
+	}
+
 	document.querySelectorAll('[data-hfc-search-term]').forEach(function (button) {
 		button.addEventListener('click', function () {
-			const term = button.dataset.hfcSearchTerm;
-			if (term.toLowerCase() === 'led') setNonLedOnly(false);
-			const current = search.value.trim();
-			const paddedQuery = ' ' + current.toLowerCase() + ' ';
-			if (!paddedQuery.includes(' ' + term.toLowerCase() + ' ')) {
-				search.value = current ? current + ' ' + term : term;
-				search.dispatchEvent(new Event('input', { bubbles: true }));
-			}
+			shortcutSelections.set(button.closest('.hfc-search-shortcut-row'), button);
+			updateSearchFromShortcutSelections();
 			search.focus();
 		});
 	});
 
-	nonLedButton.addEventListener('click', function () {
-		search.value = search.value.replace(/\bLED\b/ig, '').replace(/\s+/g, ' ').trim();
-		setNonLedOnly(true);
-		search.dispatchEvent(new Event('input', { bubbles: true }));
-		search.focus();
+	document.querySelectorAll('[data-hfc-search-row-clear]').forEach(function (button) {
+		button.addEventListener('click', function () {
+			shortcutSelections.delete(button.closest('.hfc-search-shortcut-row'));
+			updateSearchFromShortcutSelections();
+			search.focus();
+		});
 	});
+
+	syncSearchShortcutSelections();
 
 	search.addEventListener('keydown', function (event) {
 		if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
