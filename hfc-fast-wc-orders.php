@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.66
+ * Version: 1.3.67
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -920,7 +920,8 @@ function hfc_fast_order_page() {
 		#hfc-summary table{width:330px;margin-left:auto;border-collapse:collapse}
 		#hfc-summary th{text-align:right;font-weight:400;padding:2px 16px;line-height:1.2}
 		#hfc-summary td{text-align:right;font-weight:700;padding:2px 0;min-width:110px;line-height:1.2}
-		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{padding-top:6px;font-weight:700}
+		#hfc-summary tr:first-child th,#hfc-summary tr:first-child td{border-top:1px solid #8c8f94;border-bottom:1px solid #8c8f94;padding-top:4px;padding-bottom:4px}
+		#hfc-summary tr.hfc-grand th,#hfc-summary tr.hfc-grand td{border-top:1px solid #8c8f94;border-bottom:3px double #1d2327;padding-top:6px;padding-bottom:4px;font-weight:700}
 		#hfc-items-table tfoot #hfc-rates{padding-left:0;text-align:left;white-space:normal}
 		#hfc-rates strong,#hfc-ship-info,#hfc-rate-list{display:block}
 		#hfc-rates strong,#hfc-ship-info,#hfc-items-table #hfc-rates label{width:285px;margin-left:auto}
@@ -1076,7 +1077,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.66', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.67', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
