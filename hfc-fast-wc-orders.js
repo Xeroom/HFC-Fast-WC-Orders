@@ -25,8 +25,9 @@
 			});
 	}
 
-	function get(action, term) {
+	function get(action, term, mode) {
 		const params = new URLSearchParams({ action: action, nonce: hfcFastOrder.nonce, term: term });
+		if (mode) params.set('mode', mode);
 		return fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
 			.then(function (response) {
 				if (!response.ok) throw new Error('Request failed');
@@ -166,15 +167,18 @@
 		schedulePreview(0);
 	}
 
-	function loadProducts() {
+	function loadProducts(mode) {
+		mode = mode === 'full' ? 'full' : 'fast';
 		const current = ++sequence;
-		status.textContent = 'Loading products…';
-		get('hfc_fast_order_products', search.value.trim())
+		status.textContent = mode === 'full' ? 'Running full WooCommerce search…' : 'Loading products…';
+		get('hfc_fast_order_products', search.value.trim(), mode)
 			.then(function (response) {
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
 				results.replaceChildren();
-				status.textContent = response.data.length ? (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:') : 'No products found.';
+				status.textContent = response.data.length
+					? (mode === 'full' ? 'Full WooCommerce search results:' : (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:'))
+					: 'No products found.';
 				response.data.forEach(function (product) {
 					const button = document.createElement('button');
 					button.type = 'button';
@@ -361,6 +365,7 @@
 
 	search.addEventListener('input', function () {
 		if (!syncingShortcutQuery) syncSearchShortcutSelections();
+		document.getElementById('hfc-full-search').disabled = !search.value.trim();
 		clearTimeout(timer);
 		sequence++;
 		timer = setTimeout(loadProducts, 250);
@@ -369,10 +374,22 @@
 	document.getElementById('hfc-search-clear').addEventListener('click', function () {
 		clearTimeout(timer);
 		search.value = '';
+		document.getElementById('hfc-full-search').disabled = true;
 		syncSearchShortcutSelections();
 		sequence++;
 		loadProducts();
 		search.focus();
+	});
+
+	document.getElementById('hfc-full-search').addEventListener('click', function () {
+		const term = search.value.trim();
+		if (!term) {
+			search.focus();
+			return;
+		}
+		clearTimeout(timer);
+		sequence++;
+		loadProducts('full');
 	});
 
 	function escapeRegExp(value) {
