@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.147
+ * Version: 1.3.148
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -567,6 +567,29 @@ function hfc_fast_order_invalidate_product_search_cache(): void {
 	update_option( 'hfc_fast_order_search_cache_version', $version + 1, false );
 }
 
+function hfc_fast_order_full_product_search( string $term ): array {
+	$data_store = WC_Data_Store::load( 'product' );
+	$ids        = $data_store->search_products( $term, '', true, false, 100 );
+	$results    = array();
+	$seen       = array();
+	foreach ( $ids as $id ) {
+		$product = wc_get_product( $id );
+		$matched_ids = $product && $product->is_type( 'variable' ) ? $product->get_children() : array( $id );
+		foreach ( array_unique( array_map( 'absint', $matched_ids ) ) as $matched_id ) {
+			$addable = hfc_fast_order_product( $matched_id );
+			if ( ! $addable || isset( $seen[ $matched_id ] ) ) {
+				continue;
+			}
+			$seen[ $matched_id ] = true;
+			$results[] = hfc_fast_order_product_data( $addable );
+			if ( 100 === count( $results ) ) {
+				return $results;
+			}
+		}
+	}
+	return $results;
+}
+
 foreach ( array(
 	'woocommerce_after_product_object_save',
 	'woocommerce_delete_product',
@@ -701,14 +724,23 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	}
 	check_ajax_referer( 'hfc_fast_order_products', 'nonce' );
 	$term = isset( $_GET['term'] ) && is_string( $_GET['term'] ) ? sanitize_text_field( wp_unslash( $_GET['term'] ) ) : '';
+	$mode = isset( $_GET['mode'] ) && is_string( $_GET['mode'] ) ? sanitize_key( wp_unslash( $_GET['mode'] ) ) : 'fast';
+	$mode = 'full' === $mode ? 'full' : 'fast';
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v42_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v43_' . $mode . '_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
 		}
+	}
+	if ( 'full' === $mode ) {
+		$results = '' === $term ? array() : hfc_fast_order_full_product_search( $term );
+		if ( '' !== $cache_key ) {
+			set_transient( $cache_key, $results, 10 * MINUTE_IN_SECONDS );
+		}
+		wp_send_json_success( $results );
 	}
 	$candidates = array();
 	if ( '' === $term ) {
@@ -1327,9 +1359,9 @@ function hfc_fast_order_page() {
 		#hfc-results .button:hover,#hfc-results .button:focus{background:#dbeeff;border-color:#2271b1;box-shadow:0 0 0 1px #2271b1;position:relative;z-index:1}
 		#hfc-search-shortcuts{display:flex;flex-direction:column;gap:4px;margin-top:6px}
 		#hfc-custom-add{min-height:28px;height:28px;margin:4px 0 0;padding:0 10px;line-height:26px;font-size:13px}
-		.hfc-product-search{display:flex;align-items:center;gap:6px;width:50%}
+		.hfc-product-search{display:flex;align-items:center;gap:6px;width:100%}
 		.hfc-product-search #hfc-search{flex:1 1 auto;min-width:0;width:auto}
-		.hfc-product-search #hfc-search-clear{flex:0 0 auto;margin:0}
+		.hfc-product-search .button{flex:0 0 auto;margin:0}
 		.hfc-search-shortcut-row{display:flex;gap:4px}
 		.hfc-search-shortcut-row .button{flex:1 1 0;min-height:24px;margin:0;padding:0 5px;line-height:22px}
 		.hfc-search-shortcut-row .button[aria-pressed=true]{background:#2271b1;border-color:#2271b1;color:#fff;box-shadow:none}
@@ -1396,6 +1428,7 @@ function hfc_fast_order_page() {
 					<h2>Select Product details</h2>
 					<div class="hfc-product-search">
 						<input id="hfc-search" type="search" class="large-text" placeholder="Find products by name or SKU…" aria-label="Search by product name or SKU" autocomplete="off" aria-controls="hfc-results">
+						<button type="button" class="button button-small" id="hfc-full-search" aria-label="Run a full WooCommerce product search" title="Search all WooCommerce product fields" disabled>Full WC search</button>
 						<button type="button" class="button button-small" id="hfc-search-clear" aria-label="Clear product search">Clear</button>
 					</div>
 					<div id="hfc-search-shortcuts" aria-label="Product search shortcuts">
@@ -1567,7 +1600,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.147', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.148', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl' => admin_url( 'admin-ajax.php' ),
 		'nonce'   => wp_create_nonce( 'hfc_fast_order_products' ),
