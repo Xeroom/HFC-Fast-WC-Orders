@@ -14,10 +14,15 @@
 	let shippingChoiceTouched = false;
 	let syncingShortcutQuery = false;
 	const shortcutSelections = new Map();
+	const draftVersion = 1;
+	const draftMaxAge = 12 * 60 * 60 * 1000;
+	let draftTimer;
+	let draftDisabled = false;
 
-	function post(action, body) {
+	function post(action, body, nonce) {
 		body.set('action', action);
-		body.set('nonce', hfcFastOrder.nonce);
+		body.set('nonce', nonce || hfcFastOrder.nonce);
+		if (nonce) body.set('_wpnonce', nonce);
 		return fetch(hfcFastOrder.ajaxUrl, { method: 'POST', body: body, credentials: 'same-origin' })
 			.then(function (response) {
 				if (!response.ok) throw new Error('Request failed');
@@ -81,6 +86,7 @@
 		}
 		const row = document.createElement('tr');
 		row.id = 'hfc-item-' + product.id;
+		row.dataset.hfcProduct = JSON.stringify(product);
 		const name = document.createElement('td');
 		name.className = 'hfc-item-name';
 		const wrap = document.createElement('div');
@@ -165,6 +171,86 @@
 		items.appendChild(row);
 		empty.hidden = true;
 		schedulePreview(0);
+	}
+
+	function draftControlValues() {
+		const values = [];
+		form.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (control) {
+			const name = control.name;
+			if (!name || name === 'action' || name === '_wpnonce' || name === '_wp_http_referer' ||
+				name.indexOf('items[') === 0 || name.indexOf('item_discounts[') === 0 ||
+				name.indexOf('item_discount_types[') === 0 || name.indexOf('custom[') === 0) {
+				return;
+			}
+			values.push({
+				name: name,
+				value: control.value,
+				checked: control.type === 'checkbox' || control.type === 'radio' ? control.checked : null
+			});
+		});
+		return values;
+	}
+
+	function draftProducts() {
+		return Array.from(items.querySelectorAll('tr[data-hfc-product]')).map(function (row) {
+			const product = JSON.parse(row.dataset.hfcProduct);
+			const quantity = row.querySelector('input[name^="items["]');
+			const discount = row.querySelector('.hfc-discount-input');
+			const discountType = row.querySelector('input[name^="item_discount_types["]:checked');
+			return {
+				product: product,
+				quantity: quantity ? quantity.value : '1',
+				discount: discount ? discount.value : '0',
+				discountType: discountType ? discountType.value : 'percent'
+			};
+		});
+	}
+
+	function draftCustomLines() {
+		return Array.from(items.querySelectorAll('tr[id^="hfc-custom-"]')).map(function (row) {
+			const line = {};
+			row.querySelectorAll('input[name^="custom["]').forEach(function (control) {
+				if ((control.type === 'radio' || control.type === 'checkbox') && !control.checked) return;
+				const match = control.name.match(/\[([a-z_]+)\]$/);
+				if (match) line[match[1]] = control.value;
+			});
+			return line;
+		});
+	}
+
+	function saveDraft() {
+		if (draftDisabled) return;
+		const status = document.getElementById('hfc-draft-status');
+		try {
+			const draft = {
+				version: draftVersion,
+				controls: draftControlValues(),
+				products: draftProducts(),
+				custom: draftCustomLines(),
+				updated: Date.now()
+			};
+			sessionStorage.setItem(hfcFastOrder.draftKey, JSON.stringify(draft));
+			status.textContent = draft.products.length || draft.custom.length || draft.controls.some(function (control) {
+				return control.value && control.name !== 'shipping_choice_fallback' && control.name !== 'shipping_choice_touched';
+			}) ? 'Order draft saved in this browser.' : '';
+		} catch (error) {
+			status.textContent = 'Order draft could not be saved in this browser.';
+		}
+	}
+
+	function scheduleDraftSave() {
+		clearTimeout(draftTimer);
+		draftTimer = setTimeout(saveDraft, 300);
+	}
+
+	function clearDraft(permanent) {
+		clearTimeout(draftTimer);
+		if (permanent) draftDisabled = true;
+		try {
+			sessionStorage.removeItem(hfcFastOrder.draftKey);
+		} catch (error) {
+			document.getElementById('hfc-draft-status').textContent = 'The saved browser draft could not be cleared.';
+		}
 	}
 
 	function loadProducts(mode) {
@@ -276,7 +362,8 @@
 		setText('hfc-ship-info', info.join(' · '));
 		const list = document.getElementById('hfc-rate-list');
 		const selected = form.querySelector('input[name="shipping_choice"]:checked');
-		const selectedValue = shippingChoiceTouched && selected ? selected.value : (data.shippingChoice || '');
+		const fallback = document.getElementById('hfc-shipping-choice-fallback');
+		const selectedValue = shippingChoiceTouched ? (selected ? selected.value : fallback.value) : (data.shippingChoice || '');
 		list.replaceChildren();
 		let found = selectedValue === 'none' || selectedValue === 'manual';
 		data.rates.forEach(function (rate, index) {
@@ -333,6 +420,7 @@
 		clearTimeout(previewTimer);
 		previewSequence++;
 		previewTimer = setTimeout(preview, typeof delay === 'number' ? delay : 250);
+		scheduleDraftSave();
 	}
 
 	function customLineIcon(type) {
@@ -489,14 +577,17 @@
 	const ignored = ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'address_1', 'ship_first_name', 'ship_last_name', 'ship_address_1'];
 	form.addEventListener('input', function (event) {
 		const target = event.target;
+		scheduleDraftSave();
 		if (target === search || target === customerSearch || ignored.indexOf(target.name) !== -1 || !target.name) return;
 		schedulePreview();
 	});
 	form.addEventListener('change', function (event) {
 		const target = event.target;
+		scheduleDraftSave();
 		if (target.name === 'shipping_choice') {
 			shippingChoiceTouched = true;
 			document.getElementById('hfc-shipping-choice-touched').value = '1';
+			selectFallbackShippingChoice();
 		}
 		if (target === search || target === customerSearch || ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'ship_first_name', 'ship_last_name'].indexOf(target.name) !== -1 || !target.name) return;
 		schedulePreview();
@@ -542,7 +633,8 @@
 		selectFallbackShippingChoice();
 		submit.disabled = true;
 		showMessage('info', 'Creating order…');
-		post('hfc_fast_order_create', new FormData(form))
+		saveDraft();
+		post('hfc_fast_order_create', new FormData(form), hfcFastOrder.createNonce)
 			.then(function (response) {
 				if (!response.success) {
 					submit.disabled = false;
@@ -550,6 +642,7 @@
 					return;
 				}
 				createdOrder = response.data.id;
+				clearDraft(true);
 				showMessage('success', 'Order #' + response.data.number + ' created. Share this payment link with the customer:', response.data.paymentUrl);
 				viewLink.href = response.data.viewUrl;
 				viewLink.classList.add('button-primary');
@@ -576,6 +669,7 @@
 	});
 
 	document.getElementById('hfc-new-order').addEventListener('click', function () {
+		clearDraft(true);
 		window.location.href = window.location.pathname + '?page=hfc-fast-order';
 	});
 
@@ -974,5 +1068,90 @@
 		schedulePreview(0);
 	});
 
+	function restoreDraft() {
+		let draft;
+		try {
+			const saved = sessionStorage.getItem(hfcFastOrder.draftKey);
+			if (!saved) return;
+			draft = JSON.parse(saved);
+		} catch (error) {
+			document.getElementById('hfc-draft-status').textContent = 'The saved order draft could not be restored.';
+			return;
+		}
+		if (!draft || draft.version !== draftVersion || !Array.isArray(draft.controls) ||
+			!Number.isFinite(draft.updated) || Date.now() - draft.updated > draftMaxAge) {
+			clearDraft();
+			return;
+		}
+		const controlsByName = new Map();
+		draft.controls.forEach(function (saved) {
+			if (!controlsByName.has(saved.name)) controlsByName.set(saved.name, []);
+			controlsByName.get(saved.name).push(saved);
+		});
+		controlsByName.forEach(function (savedValues, name) {
+			const controls = Array.from(form.querySelectorAll('input[name], select[name], textarea[name]'))
+				.filter(function (control) { return control.name === name; });
+			controls.forEach(function (control) {
+				const saved = (control.type === 'radio' || control.type === 'checkbox')
+					? savedValues.find(function (value) { return value.value === control.value; })
+					: savedValues[0];
+				if (!saved) {
+					if (control.type === 'radio' || control.type === 'checkbox') control.checked = false;
+					return;
+				}
+				if (control.type === 'radio' || control.type === 'checkbox') control.checked = Boolean(saved.checked);
+				else control.value = saved.value;
+			});
+		});
+		const restoredProducts = Array.isArray(draft.products) ? draft.products : [];
+		restoredProducts.forEach(function (saved) {
+			if (!saved || !saved.product || !saved.product.id) return;
+			addProduct(saved.product);
+			const row = document.getElementById('hfc-item-' + saved.product.id);
+			if (!row) return;
+			const quantity = row.querySelector('input[name^="items["]');
+			const discount = row.querySelector('.hfc-discount-input');
+			const type = row.querySelector('input[name^="item_discount_types["][value="' + (saved.discountType === 'fixed' ? 'fixed' : 'percent') + '"]');
+			if (quantity) quantity.value = saved.quantity || '1';
+			if (discount) discount.value = saved.discount || '0';
+			if (type) {
+				type.checked = true;
+				discount.max = type.value === 'percent' ? '100' : '';
+			}
+		});
+		const restoredCustom = Array.isArray(draft.custom) ? draft.custom : [];
+		restoredCustom.forEach(function (line) {
+			document.getElementById('hfc-custom-type').value = line.type === 'fee' ? 'fee' : 'product';
+			document.getElementById('hfc-custom-name').value = line.name || '';
+			document.getElementById('hfc-custom-amount').value = line.amount || '';
+			document.getElementById('hfc-custom-qty').value = line.qty || '1';
+			document.getElementById('hfc-custom-taxable').checked = Boolean(line.taxable);
+			document.getElementById('hfc-custom-add').click();
+			const lastRow = items.querySelector('tr[id^="hfc-custom-"]:last-child');
+			const discount = lastRow ? lastRow.querySelector('.hfc-discount-input') : null;
+			const type = lastRow ? lastRow.querySelector('input[name^="custom["][name$="[discount_type]"][value="' + (line.discount_type === 'fixed' ? 'fixed' : 'percent') + '"]') : null;
+			if (discount) discount.value = line.discount || '0';
+			if (type) {
+				type.checked = true;
+				discount.max = type.value === 'percent' ? '100' : '';
+			}
+		});
+		shippingChoiceTouched = document.getElementById('hfc-shipping-choice-touched').value === '1';
+		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
+		const selectedCustomer = document.getElementById('hfc-customer-id').value;
+		if (selectedCustomer && selectedCustomer !== '0') {
+			customerSelected.textContent = 'Selected customer restored from draft.';
+		}
+		document.getElementById('hfc-draft-status').textContent = 'Saved order draft restored.';
+		schedulePreview(0);
+	}
+
+	window.addEventListener('pagehide', saveDraft);
+	document.addEventListener('visibilitychange', function () {
+		if (document.visibilityState === 'hidden') saveDraft();
+	});
+
+	if (hfcFastOrder.orderId) clearDraft(true);
+	else restoreDraft();
 	loadProducts();
 }());
