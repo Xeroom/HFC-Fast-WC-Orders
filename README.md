@@ -16,7 +16,7 @@ The billing address is used for shipping unless you tick **Ship to a different a
 
 ## Address lookup
 
-The billing postcode field can look up UK premises with Ideal Postcodes. Define `HFC_IDEAL_POSTCODES_KEY` in `wp-config.php` for the production key, or save it under **WooCommerce → Fast Order Settings**. The constant takes priority over the `hfc_ideal_postcodes_api_key` option, which defaults to `ak_test`. Successful postcode results are cached locally for 30 days.
+The billing and separate shipping postcode fields can look up UK premises with Ideal Postcodes. Define `HFC_IDEAL_POSTCODES_KEY` in `wp-config.php` for the production key, or save it under **WooCommerce → Fast Order Settings**. The constant takes priority over the `hfc_ideal_postcodes_api_key` option, which defaults to `ak_test`. Successful postcode results are cached locally for 30 days.
 
 ## Updates
 

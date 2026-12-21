@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.155
+ * Version: 1.3.156
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -828,7 +828,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v49_' . $mode . '_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v50_' . $mode . '_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -869,15 +869,17 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$matched_family_ids  = array();
 	$led_requested = 0 !== preg_match( '/\bLED\b/i', $term )
 		&& 0 === preg_match( '/\bnon[\s-]*led\b|\bno[\s-]*light\b|\bnled\b/i', $term );
+	$led_filter_requested = 'fast' === $mode
+		|| $led_requested
+		|| 0 !== preg_match( '/\bnon[\s-]*led\b|\bno[\s-]*light\b|\bnled\b/i', $term );
 	foreach ( $candidates as $data ) {
 		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
 		$data['search_type'] = hfc_fast_order_search_product_type( $data );
-		$sku_query_match = hfc_fast_order_sku_query_matches( $data, $term );
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 		$matches_search = ! $is_excluded
 			&& hfc_fast_order_search_data_matches( $data, $term, 'full' === $mode )
 			&& hfc_fast_order_search_type_matches( $data, $term )
-			&& ( $sku_query_match || hfc_fast_order_search_led_matches( $data, $led_requested ) );
+			&& ( ! $led_filter_requested || hfc_fast_order_search_led_matches( $data, $led_requested ) );
 		if ( $matches_search ) {
 			$family_key = hfc_fast_order_sku_family_key( $data );
 			if ( '' !== $family_key ) {
@@ -902,11 +904,10 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		}
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
-		$sku_query_match = hfc_fast_order_sku_query_matches( $data, $term );
 		if ( ! $is_excluded
 			&& hfc_fast_order_search_data_matches( $data, $term, 'full' === $mode )
 			&& hfc_fast_order_search_type_matches( $data, $term )
-			&& ( $sku_query_match || hfc_fast_order_search_led_matches( $data, $led_requested ) ) ) {
+			&& ( ! $led_filter_requested || hfc_fast_order_search_led_matches( $data, $led_requested ) ) ) {
 			$results[] = $data;
 			$seen_ids[ $id ] = true;
 		}
@@ -1432,12 +1433,12 @@ function hfc_fast_order_page() {
 		.hfc-postcode-lookup .button{flex:0 0 auto}
 		.hfc-postcode-lookup .hfc-clear-address{width:28px;padding:0;text-align:center}
 		.hfc-search-area{width:50%}
-		#hfc-postcode-results{max-height:180px;margin-bottom:3px;overflow-y:auto;border:1px solid #c3c4c7;border-top:0;background:#fff}
-		#hfc-postcode-results:empty{display:none}
-		#hfc-postcode-results .button{box-sizing:border-box;width:100%;margin:0;border:0;border-bottom:1px solid #dcdcde;border-radius:0;text-align:left;white-space:normal}
-		#hfc-postcode-results .button:hover,#hfc-postcode-results .button:focus{background:#2271b1;color:#fff}
-		#hfc-postcode-results .button.is-selected{background:#eaf4ff;color:#1d2327;border-left:3px solid #2271b1}
-		#hfc-postcode-status:empty{display:none}
+		.hfc-postcode-results{max-height:180px;margin-bottom:3px;overflow-y:auto;border:1px solid #c3c4c7;border-top:0;background:#fff}
+		.hfc-postcode-results:empty{display:none}
+		.hfc-postcode-results .button{box-sizing:border-box;width:100%;margin:0;border:0;border-bottom:1px solid #dcdcde;border-radius:0;text-align:left;white-space:normal}
+		.hfc-postcode-results .button:hover,.hfc-postcode-results .button:focus{background:#2271b1;color:#fff}
+		.hfc-postcode-results .button.is-selected{background:#eaf4ff;color:#1d2327;border-left:3px solid #2271b1}
+		.hfc-postcode-status:empty{display:none}
 		#hfc-notes-column textarea{box-sizing:border-box;width:100%;min-height:120px;background:#f0f0f1;border:1px solid #c3c4c7}
 		#hfc-items-table{width:100%;table-layout:fixed;border-collapse:collapse;margin-top:10px}
 		#hfc-items-table th,#hfc-items-table td{text-align:left;padding:4px 8px;border-bottom:1px solid #eee}
@@ -1654,8 +1655,8 @@ function hfc_fast_order_page() {
 						<input id="hfc-postcode" name="postcode" placeholder="Postcode + building number" autocomplete="postal-code">
 						<button type="button" class="button button-small hfc-clear-address" id="hfc-postcode-clear" aria-label="Clear address selection" title="Clear address selection">×</button>
 					</div>
-					<div id="hfc-postcode-results" hidden role="listbox" aria-label="Matching addresses"></div>
-					<p id="hfc-postcode-status" class="description" aria-live="polite"></p>
+					<div id="hfc-postcode-results" class="hfc-postcode-results" hidden role="listbox" aria-label="Matching billing addresses"></div>
+					<p id="hfc-postcode-status" class="description hfc-postcode-status" aria-live="polite"></p>
 				</div>
 				<p id="hfc-customer-selected" aria-live="polite">Guest customer</p>
 				<h2>Billing details</h2>
@@ -1678,13 +1679,19 @@ function hfc_fast_order_page() {
 				<p><label><input type="checkbox" id="hfc-ship-different" name="ship_different" value="1" style="width:auto"> Ship to a different address?</label></p>
 				<div id="hfc-ship-fields" hidden>
 					<h2>Shipping address</h2>
+					<label for="hfc-ship-postcode">Postcode / address lookup</label>
+					<div class="hfc-postcode-lookup">
+						<input id="hfc-ship-postcode" name="ship_postcode" placeholder="Postcode + building number" autocomplete="shipping postal-code">
+						<button type="button" class="button button-small hfc-clear-address" id="hfc-ship-postcode-clear" aria-label="Clear shipping address selection" title="Clear shipping address selection">×</button>
+					</div>
+					<div id="hfc-ship-postcode-results" class="hfc-postcode-results" hidden role="listbox" aria-label="Matching shipping addresses"></div>
+					<p id="hfc-ship-postcode-status" class="description hfc-postcode-status" aria-live="polite"></p>
 					<div class="hfc-address-grid">
 						<div class="hfc-field"><label for="hfc-ship-first">First name</label><input id="hfc-ship-first" name="ship_first_name"></div>
 						<div class="hfc-field"><label for="hfc-ship-last">Last name</label><input id="hfc-ship-last" name="ship_last_name"></div>
 						<div class="hfc-field"><label for="hfc-ship-address">Address line 1</label><input id="hfc-ship-address" name="ship_address_1"></div>
 						<div class="hfc-field"><label for="hfc-ship-address-2">Address line 2</label><input id="hfc-ship-address-2" name="ship_address_2"></div>
 						<div class="hfc-field"><label for="hfc-ship-city">City</label><input id="hfc-ship-city" name="ship_city"></div>
-						<div class="hfc-field"><label for="hfc-ship-postcode">Postcode</label><input id="hfc-ship-postcode" name="ship_postcode"></div>
 						<div class="hfc-field"><label for="hfc-ship-state">State / county code</label><input id="hfc-ship-state" name="ship_state"></div>
 						<div class="hfc-field"><label for="hfc-ship-country">Country</label><select id="hfc-ship-country" name="ship_country">
 							<?php foreach ( WC()->countries->get_countries() as $code => $name ) : ?>
@@ -1718,7 +1725,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.155', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.156', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
