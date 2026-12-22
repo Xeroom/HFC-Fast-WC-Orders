@@ -14,7 +14,7 @@
 	let shippingChoiceTouched = false;
 	let syncingShortcutQuery = false;
 	const shortcutSelections = new Map();
-	const draftVersion = 1;
+	const draftVersion = 2;
 	const draftMaxAge = 12 * 60 * 60 * 1000;
 	let draftTimer;
 	let draftDisabled = false;
@@ -79,7 +79,7 @@
 	function addProduct(product) {
 		const existing = document.getElementById('hfc-item-' + product.id);
 		if (existing) {
-			const quantity = existing.querySelector('input[type="number"]');
+			const quantity = existing.querySelector('input[name^="items["]');
 			quantity.value = Math.min(10000, Number(quantity.value || 0) + 1);
 			schedulePreview(0);
 			return;
@@ -128,7 +128,16 @@
 		));
 		const price = document.createElement('td');
 		price.className = 'hfc-price';
-		price.textContent = product.price;
+		const priceInput = document.createElement('input');
+		priceInput.type = 'number';
+		priceInput.className = 'hfc-price-input';
+		priceInput.name = 'item_prices[' + product.id + ']';
+		priceInput.min = '0';
+		priceInput.step = hfcFastOrder.priceDecimals > 0 ? String(1 / Math.pow(10, hfcFastOrder.priceDecimals)) : '1';
+		priceInput.value = productPrice(product);
+		priceInput.required = true;
+		priceInput.setAttribute('aria-label', 'Unit price for ' + (product.full || product.name));
+		price.appendChild(priceInput);
 		const qtyCell = document.createElement('td');
 		const quantity = document.createElement('input');
 		quantity.type = 'number';
@@ -178,7 +187,7 @@
 		form.querySelectorAll('input[name], select[name], textarea[name]').forEach(function (control) {
 			const name = control.name;
 			if (!name || name === 'action' || name === '_wpnonce' || name === '_wp_http_referer' ||
-				name.indexOf('items[') === 0 || name.indexOf('item_discounts[') === 0 ||
+				name.indexOf('items[') === 0 || name.indexOf('item_prices[') === 0 || name.indexOf('item_discounts[') === 0 ||
 				name.indexOf('item_discount_types[') === 0 || name.indexOf('custom[') === 0) {
 				return;
 			}
@@ -195,15 +204,21 @@
 		return Array.from(items.querySelectorAll('tr[data-hfc-product]')).map(function (row) {
 			const product = JSON.parse(row.dataset.hfcProduct);
 			const quantity = row.querySelector('input[name^="items["]');
+			const price = row.querySelector('input[name^="item_prices["]');
 			const discount = row.querySelector('.hfc-discount-input');
 			const discountType = row.querySelector('input[name^="item_discount_types["]:checked');
 			return {
 				product: product,
 				quantity: quantity ? quantity.value : '1',
+				price: price ? price.value : productPrice(product),
 				discount: discount ? discount.value : '0',
 				discountType: discountType ? discountType.value : 'percent'
 			};
 		});
+	}
+
+	function productPrice(product) {
+		return Number.isFinite(Number(product.unit_price)) ? Number(product.unit_price).toFixed(hfcFastOrder.priceDecimals) : '';
 	}
 
 	function draftCustomLines() {
@@ -348,7 +363,6 @@
 		data.lines.forEach(function (line) {
 			const row = document.getElementById('hfc-item-' + line.id);
 			if (!row) return;
-			row.querySelector('.hfc-price').textContent = line.price;
 			row.querySelector('.hfc-line-subtotal').textContent = line.subtotal;
 			row.querySelector('.hfc-line-discount-amount').textContent = line.discount;
 			row.querySelector('.hfc-line-net').textContent = line.total;
@@ -596,6 +610,8 @@
 	const message = document.getElementById('hfc-message');
 	const emailButton = document.getElementById('hfc-email-order');
 	const viewLink = document.getElementById('hfc-view-order');
+	const amendOrderId = document.getElementById('hfc-amend-order-id');
+	const submitOrder = document.getElementById('hfc-submit-order');
 	let createdOrder = 0;
 
 	function showMessage(type, text, link) {
@@ -632,7 +648,8 @@
 		const submit = form.querySelector('input[type="submit"]');
 		selectFallbackShippingChoice();
 		submit.disabled = true;
-		showMessage('info', 'Creating order…');
+		const amendment = amendOrderId.value !== '0';
+		showMessage('info', amendment ? 'Amending order…' : 'Creating order…');
 		saveDraft();
 		post('hfc_fast_order_create', new FormData(form), hfcFastOrder.createNonce)
 			.then(function (response) {
@@ -643,7 +660,7 @@
 				}
 				createdOrder = response.data.id;
 				clearDraft(true);
-				showMessage('success', 'Order #' + response.data.number + ' created. Share this payment link with the customer:', response.data.paymentUrl);
+				showMessage('success', 'Order #' + response.data.number + (amendment ? ' amended.' : ' created.') + ' Share this payment link with the customer:', response.data.paymentUrl);
 				viewLink.href = response.data.viewUrl;
 				viewLink.classList.add('button-primary');
 				viewLink.removeAttribute('aria-disabled');
@@ -668,9 +685,9 @@
 			.then(function () { emailButton.disabled = false; });
 	});
 
-	document.getElementById('hfc-new-order').addEventListener('click', function () {
+	document.getElementById('hfc-new-order').addEventListener('click', function (event) {
+		if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
 		clearDraft(true);
-		window.location.href = window.location.pathname + '?page=hfc-fast-order';
 	});
 
 	const customerSearch = document.getElementById('hfc-customer-search');
@@ -996,7 +1013,10 @@
 		const amount = document.getElementById('hfc-custom-amount').value.trim();
 		const qty = type === 'fee' ? '1' : document.getElementById('hfc-custom-qty').value.trim();
 		const taxable = document.getElementById('hfc-custom-taxable').checked;
-		if (!name || !/^\d{1,8}(\.\d{1,2})?$/.test(amount) || Number(amount) <= 0 || !/^\d+$/.test(qty) || Number(qty) < 1 || Number(qty) > 10000) {
+		const validAmount = type === 'fee'
+			? /^-?\d{1,8}(\.\d{1,2})?$/.test(amount) && Number(amount) !== 0
+			: /^\d{1,8}(\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
+		if (!name || !validAmount || !/^\d+$/.test(qty) || Number(qty) < 1 || Number(qty) > 10000) {
 			customError.textContent = 'Enter a name, a positive amount and a valid quantity.';
 			return;
 		}
@@ -1081,6 +1101,7 @@
 			empty.hidden = items.querySelectorAll('input').length > 0;
 			schedulePreview(0);
 		});
+
 		removeCell.appendChild(remove);
 		row.append(nameCell, discountCell, price, qtyCell, subtotal, discountAmount, net, vat, gross, removeCell);
 		items.appendChild(row);
@@ -1088,6 +1109,111 @@
 		document.getElementById('hfc-custom-name').value = '';
 		document.getElementById('hfc-custom-amount').value = '';
 		schedulePreview(0);
+	});
+
+	function loadOrder(order) {
+		amendOrderId.value = String(order.id);
+		document.getElementById('hfc-existing-order').value = String(order.number);
+		submitOrder.value = 'Amend order and payment link';
+		customerId.value = String(order.customer_id || 0);
+		fields.forEach(function (name) {
+			if (form.elements[name]) form.elements[name].value = order.billing[name] || '';
+		});
+		shippingFields.forEach(function (name) {
+			const source = name.replace(/^ship_/, '');
+			if (form.elements[name]) form.elements[name].value = order.shipping[source] || '';
+		});
+		customerSelected.textContent = 'Amending order #' + order.number;
+		document.getElementById('hfc-ship-different').checked = Boolean(order.ship_different);
+		document.getElementById('hfc-ship-fields').hidden = !order.ship_different;
+		document.getElementById('hfc-customer-note').value = order.customer_note || '';
+		document.getElementById('hfc-private-note').value = '';
+		form.elements.coupons.value = order.coupons || '';
+		form.elements.discount_amount.value = order.discount || '';
+		const discountType = form.querySelector('input[name="discount_type"][value="' + (order.discount_type || 'fixed') + '"]');
+		if (discountType) discountType.checked = true;
+		form.elements.shipping_manual.value = order.shipping_manual || '';
+		shippingChoiceTouched = true;
+		document.getElementById('hfc-shipping-choice-touched').value = '1';
+		document.getElementById('hfc-shipping-choice-fallback').value = order.shipping_choice || 'none';
+		items.querySelectorAll('tr:not(#hfc-empty)').forEach(function (row) { row.remove(); });
+		empty.hidden = false;
+		order.items.forEach(function (saved) {
+			addProduct(saved.product);
+			const row = document.getElementById('hfc-item-' + saved.product.id);
+			if (!row) return;
+			const quantity = row.querySelector('input[name^="items["]');
+			const price = row.querySelector('input[name^="item_prices["]');
+			const discount = row.querySelector('.hfc-discount-input');
+			const type = row.querySelector('input[name^="item_discount_types["][value="fixed"]');
+			if (quantity) quantity.value = saved.quantity;
+			if (price) price.value = saved.price;
+			if (discount) discount.value = saved.discount || '0';
+			if (type) {
+				type.checked = true;
+				discount.max = '';
+			}
+		});
+		order.custom.forEach(function (line) {
+			document.getElementById('hfc-custom-type').value = line.type === 'fee' ? 'fee' : 'product';
+			document.getElementById('hfc-custom-name').value = line.name || '';
+			document.getElementById('hfc-custom-amount').value = line.amount || '';
+			document.getElementById('hfc-custom-qty').value = line.qty || '1';
+			document.getElementById('hfc-custom-taxable').checked = Boolean(line.taxable);
+			document.getElementById('hfc-custom-add').click();
+			const lastRow = items.querySelector('tr[id^="hfc-custom-"]:last-child');
+			const discount = lastRow ? lastRow.querySelector('.hfc-discount-input') : null;
+			const type = lastRow ? lastRow.querySelector('input[name^="custom["][name$="[discount_type]"][value="fixed"]') : null;
+			if (discount) discount.value = line.discount || '0';
+			if (type) {
+				type.checked = true;
+				discount.max = '';
+			}
+		});
+		createdOrder = 0;
+		emailButton.disabled = true;
+		viewLink.removeAttribute('href');
+		viewLink.classList.remove('button-primary');
+		viewLink.setAttribute('aria-disabled', 'true');
+		showMessage('success', 'Order #' + order.number + ' loaded for amendment.');
+		schedulePreview(0);
+	}
+
+	function requestOrder() {
+		const input = document.getElementById('hfc-existing-order');
+		const button = document.getElementById('hfc-load-order');
+		const orderNumber = input.value.trim();
+		if (!orderNumber) {
+			input.focus();
+			return;
+		}
+		button.disabled = true;
+		const params = new URLSearchParams({
+			action: 'hfc_fast_order_load',
+			nonce: hfcFastOrder.nonce,
+			order_number: orderNumber
+		});
+		fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
+			.then(function (response) {
+				if (!response.ok) throw new Error('Request failed');
+				return response.json();
+			})
+			.then(function (response) {
+				if (!response.success) throw new Error(typeof response.data === 'string' ? response.data : 'Unable to load order.');
+				loadOrder(response.data);
+			})
+			.catch(function (error) {
+				showMessage('error', error.message || 'Unable to load order.');
+			})
+			.then(function () { button.disabled = false; });
+	}
+
+	document.getElementById('hfc-load-order').addEventListener('click', requestOrder);
+	document.getElementById('hfc-existing-order').addEventListener('keydown', function (event) {
+		if (event.key === 'Enter') {
+			event.preventDefault();
+			requestOrder();
+		}
 	});
 
 	function restoreDraft() {
@@ -1132,14 +1258,17 @@
 			const row = document.getElementById('hfc-item-' + saved.product.id);
 			if (!row) return;
 			const quantity = row.querySelector('input[name^="items["]');
+			const price = row.querySelector('input[name^="item_prices["]');
 			const discount = row.querySelector('.hfc-discount-input');
 			const type = row.querySelector('input[name^="item_discount_types["][value="' + (saved.discountType === 'fixed' ? 'fixed' : 'percent') + '"]');
 			if (quantity) quantity.value = saved.quantity || '1';
+			if (price) price.value = saved.price !== undefined ? saved.price : productPrice(saved.product);
 			if (discount) discount.value = saved.discount || '0';
 			if (type) {
 				type.checked = true;
 				discount.max = type.value === 'percent' ? '100' : '';
 			}
+
 		});
 		const restoredCustom = Array.isArray(draft.custom) ? draft.custom : [];
 		restoredCustom.forEach(function (line) {
@@ -1159,9 +1288,13 @@
 			}
 		});
 		shippingChoiceTouched = document.getElementById('hfc-shipping-choice-touched').value === '1';
+		if (amendOrderId.value !== '0') {
+			submitOrder.value = 'Amend order and payment link';
+			customerSelected.textContent = 'Amending existing order #' + (document.getElementById('hfc-existing-order').value || amendOrderId.value);
+		}
 		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
 		const selectedCustomer = document.getElementById('hfc-customer-id').value;
-		if (selectedCustomer && selectedCustomer !== '0') {
+		if (amendOrderId.value === '0' && selectedCustomer && selectedCustomer !== '0') {
 			customerSelected.textContent = 'Selected customer restored from draft.';
 		}
 		document.getElementById('hfc-draft-status').textContent = 'Saved order draft restored.';
