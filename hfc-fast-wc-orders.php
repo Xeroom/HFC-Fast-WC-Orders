@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.165
+ * Version: 1.3.166
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -758,7 +758,9 @@ add_action( 'wp_ajax_hfc_fast_order_customers', function () {
 } );
 
 function hfc_fast_order_loadable( $order ): bool {
-	return $order instanceof WC_Order && in_array( $order->get_status(), array( 'pending', 'failed', 'checkout-draft', 'draft' ), true );
+	return $order instanceof WC_Order
+		&& ! $order->is_paid()
+		&& ! in_array( $order->get_status(), array( 'processing', 'completed', 'cancelled', 'refunded' ), true );
 }
 
 add_action( 'wp_ajax_hfc_fast_order_load', function () {
@@ -783,7 +785,7 @@ add_action( 'wp_ajax_hfc_fast_order_load', function () {
 		wp_send_json_error( 'Order not found.' );
 	}
 	if ( ! hfc_fast_order_loadable( $order ) ) {
-		wp_send_json_error( 'Only pending, failed or draft orders can be amended. Orders with stock already reduced must be edited in WooCommerce.' );
+		wp_send_json_error( 'Only unpaid orders can be amended.' );
 	}
 
 	$items    = array();
@@ -1191,25 +1193,11 @@ function hfc_fast_order_parse( $strict ) {
 			'discount_type' => $discount_type,
 		);
 	}
-	$items      = array();
+	$items     = array();
 	$quantities = array();
-	$existing_quantities = array();
-	$existing_product_ids = array();
 	$amend_order_id = absint( hfc_fast_order_text( 'amend_order_id' ) );
 	$amend_order = $amend_order_id ? wc_get_order( $amend_order_id ) : false;
-	if ( $amend_order ) {
-		foreach ( $amend_order->get_items( 'line_item' ) as $line ) {
-			$product = $line->get_product();
-			if ( ! $product ) {
-				continue;
-			}
-			$stock_id = $product->get_stock_managed_by_id();
-			$existing_product_ids[ $product->get_id() ] = true;
-			if ( 'yes' === (string) $amend_order->get_meta( '_order_stock_reduced', true ) ) {
-				$existing_quantities[ $stock_id ] = ( isset( $existing_quantities[ $stock_id ] ) ? $existing_quantities[ $stock_id ] : 0 ) + (int) $line->get_quantity();
-			}
-		}
-	}
+	$is_amendment = $amend_order instanceof WC_Order;
 	$decimals   = wc_get_price_decimals();
 	$price_pattern = 0 === $decimals
 		? '/^\d{1,8}$/'
@@ -1218,10 +1206,12 @@ function hfc_fast_order_parse( $strict ) {
 		if ( ! ctype_digit( (string) $id ) || ! is_string( $quantity ) || ! ctype_digit( $quantity ) || (int) $quantity < 1 || (int) $quantity > 10000 ) {
 			throw new Exception( 'Invalid product or quantity.' );
 		}
-		$product  = hfc_fast_order_product( (int) $id );
-		if ( ! $product && isset( $existing_product_ids[ (int) $id ] ) ) {
-			$existing_product = wc_get_product( (int) $id );
-			$product = $existing_product && in_array( $existing_product->get_type(), array( 'simple', 'variation' ), true ) ? $existing_product : false;
+		$product = false;
+		if ( $is_amendment ) {
+			$product = wc_get_product( (int) $id );
+			$product = $product && in_array( $product->get_type(), array( 'simple', 'variation' ), true ) ? $product : false;
+		} else {
+			$product = hfc_fast_order_product( (int) $id );
 		}
 		$quantity = (int) $quantity;
 		$price    = isset( $raw_prices[ $id ] ) && is_string( $raw_prices[ $id ] ) ? $raw_prices[ $id ] : '';
@@ -1233,16 +1223,19 @@ function hfc_fast_order_parse( $strict ) {
 		if ( ! $product || ( $product->is_sold_individually() && 1 !== $quantity ) ) {
 			throw new Exception( 'A product is unavailable or the requested quantity cannot be purchased.' );
 		}
-		$stock_id                = $product->get_stock_managed_by_id();
-		$quantities[ $stock_id ] = ( isset( $quantities[ $stock_id ] ) ? $quantities[ $stock_id ] : 0 ) + $quantity;
+		if ( ! $is_amendment ) {
+			$stock_id                = $product->get_stock_managed_by_id();
+			$quantities[ $stock_id ] = ( isset( $quantities[ $stock_id ] ) ? $quantities[ $stock_id ] : 0 ) + $quantity;
+		}
 		$items[]                 = array( $product, $quantity, (float) $discount, $discount_type, (float) $price );
 	}
-	foreach ( $items as $item ) {
-		$product = $item[0];
-		$stock_id = $product->get_stock_managed_by_id();
-		$additional_quantity = max( 0, $quantities[ $stock_id ] - ( isset( $existing_quantities[ $stock_id ] ) ? $existing_quantities[ $stock_id ] : 0 ) );
-		if ( $product->managing_stock() && ! $product->backorders_allowed() && ! $product->has_enough_stock( $additional_quantity + wc_get_held_stock_quantity( $product ) ) ) {
-			throw new Exception( 'The combined quantity exceeds available stock.' );
+	if ( ! $is_amendment ) {
+		foreach ( $items as $item ) {
+			$product = $item[0];
+			$stock_id = $product->get_stock_managed_by_id();
+			if ( $product->managing_stock() && ! $product->backorders_allowed() && ! $product->has_enough_stock( $quantities[ $stock_id ] + wc_get_held_stock_quantity( $product ) ) ) {
+				throw new Exception( 'The combined quantity exceeds available stock.' );
+			}
 		}
 	}
 	$coupons = array();
@@ -1267,6 +1260,7 @@ function hfc_fast_order_parse( $strict ) {
 		'shipping_manual' => hfc_fast_order_amount( 'shipping_manual' ),
 		'customer_note'   => hfc_fast_order_text( 'customer_note', true ),
 		'private_note'    => hfc_fast_order_text( 'private_note', true ),
+		'ignore_stock'    => $is_amendment,
 	);
 }
 
@@ -1285,6 +1279,7 @@ function hfc_fast_order_rates( $data ) {
 	$saved_coupons  = $cart->get_applied_coupons();
 	$rates          = array();
 	$priced_products = array();
+	$temporary_contents = array();
 	try {
 		$cart->empty_cart( false );
 		$f = $data['fields'];
@@ -1294,6 +1289,23 @@ function hfc_fast_order_rates( $data ) {
 		$customer->set_billing_location( $f['country'], $f['state'], $f['postcode'], $f['city'] );
 		foreach ( $data['items'] as $item ) {
 			$product = $item[0];
+			if ( ! empty( $data['ignore_stock'] ) ) {
+				$product = clone $product;
+				$product->set_price( $item[4] );
+				$product_id = $product->is_type( 'variation' ) ? $product->get_parent_id() : $product->get_id();
+				$variation_id = $product->is_type( 'variation' ) ? $product->get_id() : 0;
+				$variation = $product->is_type( 'variation' ) ? $product->get_variation_attributes() : array();
+				$cart_item_key = $cart->generate_cart_id( $product_id, $variation_id, $variation );
+				$temporary_contents[ $cart_item_key ] = array(
+					'key'          => $cart_item_key,
+					'product_id'   => $product_id,
+					'variation_id' => $variation_id,
+					'variation'    => $variation,
+					'quantity'     => $item[1],
+					'data'         => $product,
+				);
+				continue;
+			}
 			if ( $product->is_type( 'variation' ) ) {
 				$cart_item_key = $cart->add_to_cart( $product->get_parent_id(), $item[1], $product->get_id(), $product->get_variation_attributes() );
 			} else {
@@ -1306,6 +1318,9 @@ function hfc_fast_order_rates( $data ) {
 					$cart_item['data']->set_price( $item[4] );
 				}
 			}
+		}
+		if ( ! empty( $data['ignore_stock'] ) ) {
+			$cart->set_cart_contents( $temporary_contents );
 		}
 		foreach ( $data['coupons'] as $code ) {
 			$cart->apply_coupon( $code );
@@ -1945,7 +1960,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.165', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.166', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
@@ -1976,13 +1991,11 @@ function hfc_fast_order_create() {
 		throw new Exception( $order->get_error_message() );
 	}
 	if ( $is_amendment ) {
-		$stock_was_reduced = 'yes' === (string) $order->get_meta( '_order_stock_reduced', true );
 		$amendment_snapshot = array(
 			'customer_id'   => $order->get_customer_id(),
 			'billing'       => $order->get_address( 'billing' ),
 			'shipping'      => $order->get_address( 'shipping' ),
 			'customer_note' => $order->get_customer_note(),
-			'stock_reduced' => $stock_was_reduced,
 			'items'         => array(),
 		);
 		foreach ( $order->get_items( array( 'line_item', 'fee', 'shipping', 'coupon' ) ) as $item ) {
@@ -2010,9 +2023,6 @@ function hfc_fast_order_create() {
 	try {
 		$order->set_customer_id( $data['customer_id'] );
 		if ( $is_amendment ) {
-			if ( $stock_was_reduced ) {
-				wc_increase_stock_levels( $order->get_id() );
-			}
 			foreach ( array( 'line_item', 'fee', 'shipping', 'coupon' ) as $item_type ) {
 				$order->remove_order_items( $item_type );
 			}
@@ -2029,10 +2039,6 @@ function hfc_fast_order_create() {
 			$order->add_order_note( $data['private_note'] );
 		}
 		if ( $is_amendment ) {
-			if ( $stock_was_reduced ) {
-				wc_reduce_stock_levels( $order->get_id() );
-			}
-			wc_release_stock_for_order( $order );
 			$order->add_order_note( 'Order amended using HFC Fast Order.' );
 		} else {
 			wc_update_coupon_usage_counts( $order->get_id() );
@@ -2055,10 +2061,6 @@ function hfc_fast_order_create() {
 				}
 				$order->calculate_totals();
 				$order->save();
-				if ( $amendment_snapshot['stock_reduced'] ) {
-					wc_reduce_stock_levels( $order->get_id() );
-				}
-				wc_release_stock_for_order( $order );
 			} catch ( Throwable $rollback_exception ) {
 				throw new Exception( 'The amendment failed and the original order could not be restored: ' . $rollback_exception->getMessage(), 0, $exception );
 			}
