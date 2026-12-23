@@ -458,13 +458,36 @@
 			addPath('M8 4h13a3 3 0 0 1 3 3v21l-4-2-4 2-4-2-4 2V4z');
 			addPath('M12 10h8M12 14h8M12 18h5');
 		} else {
-			addPath('M12 4h8l-2 5h-4zM14 9h4v7h-4z');
-			addPath('M13 17c0-2 6-2 6 0v2h-6zM14 21h4l-1 3h-2z');
-			addPath('M13 16 4 12c-2-1-3 1-2 2l1 1 10 4');
-			addPath('M19 16l9-4c2-1 3 1 2 2l-1 1-10 4');
-			addPath('M14 18 4 20c-2 0-3 3-1 4h2l10-3');
-			addPath('M18 18l10 2c2 0 3 3 1 4h-2l-10-3');
-			addPath('M16 18v6');
+			icon.classList.add('is-special');
+			svg.setAttribute('viewBox', '0 0 64 64');
+			const badgePoints = [];
+			for (let point = 0; point < 32; point++) {
+				const angle = -Math.PI / 2 + point * Math.PI / 16;
+				const radius = point % 2 === 0 ? 31 : 27;
+				badgePoints.push((32 + Math.cos(angle) * radius).toFixed(2) + ',' + (32 + Math.sin(angle) * radius).toFixed(2));
+			}
+			const addElement = function (name, attributes, text) {
+				const element = document.createElementNS(svgNamespace, name);
+				Object.keys(attributes).forEach(function (key) { element.setAttribute(key, attributes[key]); });
+				if (text) element.textContent = text;
+				svg.appendChild(element);
+				return element;
+			};
+			addElement('polygon', { points: badgePoints.join(' '), fill: '#b21d2a' });
+			addElement('circle', { cx: '32', cy: '32', r: '23', fill: '#fff', stroke: '#b21d2a', 'stroke-width': '3' });
+			addElement('circle', { cx: '32', cy: '32', r: '19', fill: 'none', stroke: '#b21d2a', 'stroke-width': '1.5' });
+			[[32, 14], [22, 20], [42, 20], [23, 46], [41, 46]].forEach(function (star) {
+				const points = [];
+				for (let point = 0; point < 10; point++) {
+					const angle = -Math.PI / 2 + point * Math.PI / 5;
+					const radius = point % 2 === 0 ? 4.2 : 1.8;
+					points.push((star[0] + Math.cos(angle) * radius).toFixed(2) + ',' + (star[1] + Math.sin(angle) * radius).toFixed(2));
+				}
+				addElement('polygon', { points: points.join(' '), fill: '#b21d2a' });
+			});
+			addElement('rect', { x: '2', y: '23', width: '60', height: '20', rx: '3', fill: '#b21d2a', stroke: '#fff', 'stroke-width': '2' });
+			addElement('text', { x: '32', y: '32', 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Arial,sans-serif', 'font-size': '8', 'font-weight': '700' }, 'SPECIAL');
+			addElement('text', { x: '32', y: '40', 'text-anchor': 'middle', fill: '#fff', 'font-family': 'Arial,sans-serif', 'font-size': '8', 'font-weight': '700' }, 'ORDER');
 		}
 		icon.appendChild(svg);
 		return icon;
