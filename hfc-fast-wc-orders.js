@@ -277,9 +277,15 @@
 				if (current !== sequence) return;
 				if (!response.success || !Array.isArray(response.data)) throw new Error('Search failed');
 				results.replaceChildren();
-				status.textContent = response.data.length
-					? (mode === 'full' ? 'Full WooCommerce search results:' : (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:'))
-					: 'No products found.';
+				if (mode === 'full') {
+					status.textContent = response.data.length
+						? 'Full WooCommerce search: ' + response.data.length + (response.data.length === 1 ? ' product found.' : ' products found.')
+						: 'Full WooCommerce search: 0 products found.';
+				} else {
+					status.textContent = response.data.length
+						? (search.value.trim() ? 'Search results:' : 'Popular products from previous fast orders:')
+						: 'No products found.';
+				}
 				response.data.forEach(function (product) {
 					const button = document.createElement('button');
 					button.type = 'button';
