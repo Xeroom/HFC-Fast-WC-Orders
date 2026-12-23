@@ -359,7 +359,6 @@
 		Object.keys(data.custom || {}).forEach(function (index) {
 			const row = document.getElementById('hfc-custom-' + index);
 			if (!row) return;
-			row.querySelector('.hfc-price').textContent = data.custom[index].price;
 			row.querySelector('.hfc-line-subtotal').textContent = data.custom[index].subtotal;
 			row.querySelector('.hfc-line-discount-amount').textContent = data.custom[index].discount;
 			row.querySelector('.hfc-line-net').textContent = data.custom[index].total;
@@ -615,6 +614,7 @@
 
 	const message = document.getElementById('hfc-message');
 	const emailButton = document.getElementById('hfc-email-order');
+	const previewButton = document.getElementById('hfc-preview-order');
 	const viewLink = document.getElementById('hfc-view-order');
 	const amendOrderId = document.getElementById('hfc-amend-order-id');
 	const submitOrder = document.getElementById('hfc-submit-order');
@@ -689,6 +689,156 @@
 			})
 			.catch(function () { showMessage('error', 'Email not sent: the request failed.'); })
 			.then(function () { emailButton.disabled = false; });
+	});
+
+	function orderPreviewSnapshot() {
+		function field(name) {
+			const control = form.elements[name];
+			return control ? control.value.trim() : '';
+		}
+		const billingNames = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country'];
+		const shippingNames = ['first_name', 'last_name', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country'];
+		const billing = billingNames.map(function (name) { return field(name); }).filter(Boolean);
+		const shipDifferent = document.getElementById('hfc-ship-different').checked;
+		const shipping = shippingNames.map(function (name) {
+			return field((shipDifferent ? 'ship_' : '') + name);
+		}).filter(Boolean);
+		return {
+			billing: billing,
+			shipping: shipping,
+			customerNote: field('customer_note'),
+			privateNote: field('private_note'),
+			lines: Array.from(items.querySelectorAll('tr[data-hfc-product]')).map(function (row) {
+				const product = JSON.parse(row.dataset.hfcProduct);
+				return {
+					id: product.id,
+					name: product.full || product.name,
+					quantity: row.querySelector('input[name^="items["]').value
+				};
+			}),
+			custom: Array.from(items.querySelectorAll('tr[id^="hfc-custom-"]')).map(function (row) {
+				return {
+					index: row.id.replace('hfc-custom-', ''),
+					name: row.querySelector('input[name^="custom["][name$="[name]"]').value.trim(),
+					quantity: row.querySelector('input[name^="custom["][name$="[qty]"]').value
+				};
+			})
+		};
+	}
+
+	function appendPreviewText(doc, parent, tag, text) {
+		const element = doc.createElement(tag);
+		element.textContent = text;
+		parent.appendChild(element);
+		return element;
+	}
+
+	function buildOrderPreview(previewWindow, data, snapshot) {
+		const doc = previewWindow.document;
+		doc.head.replaceChildren();
+		doc.body.replaceChildren();
+		doc.title = 'Order preview';
+		const style = doc.createElement('style');
+		style.textContent = 'body{font:14px/1.45 Arial,sans-serif;color:#1d2327;margin:32px auto;max-width:900px;padding:0 24px}h1{margin-bottom:4px}.notice{color:#646970;margin:0 0 24px}.columns{display:flex;gap:48px}.columns section{flex:1}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{border-bottom:1px solid #dcdcde;padding:8px;text-align:left;vertical-align:top}th.number,td.number{text-align:right}.totals{margin-left:auto;width:360px}.notes{white-space:pre-wrap}.actions{margin-top:24px;text-align:right}@media print{.actions{display:none}}';
+		doc.head.appendChild(style);
+		appendPreviewText(doc, doc.body, 'h1', 'Order preview');
+		appendPreviewText(doc, doc.body, 'p', 'Draft preview — no WooCommerce order has been created or updated.').className = 'notice';
+
+		const columns = doc.createElement('div');
+		columns.className = 'columns';
+		const billing = doc.createElement('section');
+		appendPreviewText(doc, billing, 'h2', 'Billing');
+		snapshot.billing.forEach(function (value) { appendPreviewText(doc, billing, 'div', value); });
+		const shipping = doc.createElement('section');
+		appendPreviewText(doc, shipping, 'h2', 'Shipping');
+		snapshot.shipping.forEach(function (value) { appendPreviewText(doc, shipping, 'div', value); });
+		columns.append(billing, shipping);
+		doc.body.appendChild(columns);
+
+		const table = doc.createElement('table');
+		const head = doc.createElement('thead');
+		const headRow = doc.createElement('tr');
+		['Item', 'Price', 'Qty', 'Before disc.', 'Discount', 'After disc.', 'VAT', 'Inc. total'].forEach(function (label, index) {
+			const cell = appendPreviewText(doc, headRow, 'th', label);
+			if (index > 0) cell.className = 'number';
+		});
+		head.appendChild(headRow);
+		table.appendChild(head);
+		const body = doc.createElement('tbody');
+		const linesById = new Map(data.lines.map(function (line) { return [String(line.id), line]; }));
+		snapshot.lines.forEach(function (item) {
+			const line = linesById.get(String(item.id));
+			if (!line) return;
+			appendPreviewRow(doc, body, [item.name, line.price, item.quantity, line.subtotal, line.discount, line.total, line.tax, line.gross]);
+		});
+		snapshot.custom.forEach(function (item) {
+			const values = data.custom[item.index];
+			if (!values) return;
+			appendPreviewRow(doc, body, [item.name, values.price, item.quantity, values.subtotal, values.discount, values.total, values.tax, values.gross]);
+		});
+		table.appendChild(body);
+		doc.body.appendChild(table);
+
+		const totals = doc.createElement('table');
+		totals.className = 'totals';
+		[['Items subtotal', data.subtotal], ['Fees', data.fees], ['Discount', data.discountAll], ['Shipping', data.shipping], ['VAT', data.taxTotal], ['Order total', data.total]].forEach(function (entry) {
+			const row = doc.createElement('tr');
+			appendPreviewText(doc, row, 'th', entry[0]);
+			appendPreviewText(doc, row, 'td', String(entry[1] || '—')).className = 'number';
+			totals.appendChild(row);
+		});
+		doc.body.appendChild(totals);
+		if (snapshot.customerNote) {
+			appendPreviewText(doc, doc.body, 'h2', 'Customer note');
+			appendPreviewText(doc, doc.body, 'div', snapshot.customerNote).className = 'notes';
+		}
+		if (snapshot.privateNote) {
+			appendPreviewText(doc, doc.body, 'h2', 'Private note');
+			appendPreviewText(doc, doc.body, 'div', snapshot.privateNote).className = 'notes';
+		}
+		const actions = doc.createElement('div');
+		actions.className = 'actions';
+		const print = appendPreviewText(doc, actions, 'button', 'Print');
+		print.type = 'button';
+		print.addEventListener('click', function () { previewWindow.print(); });
+		doc.body.appendChild(actions);
+		previewWindow.focus();
+	}
+
+	function appendPreviewRow(doc, body, values) {
+		const row = doc.createElement('tr');
+		values.forEach(function (value, index) {
+			const cell = appendPreviewText(doc, row, 'td', String(value || '—'));
+			if (index > 0) cell.className = 'number';
+		});
+		body.appendChild(row);
+	}
+
+	previewButton.addEventListener('click', function () {
+		if (!items.querySelector('input')) {
+			showMessage('error', 'Add at least one product before previewing the order.');
+			search.focus();
+			return;
+		}
+		const previewWindow = window.open('', 'hfc-order-preview', 'width=900,height=800');
+		if (!previewWindow) {
+			showMessage('error', 'The preview window was blocked. Allow pop-ups for this site and try again.');
+			return;
+		}
+		previewButton.disabled = true;
+		previewWindow.document.body.textContent = 'Calculating order preview…';
+		selectFallbackShippingChoice();
+		const snapshot = orderPreviewSnapshot();
+		post('hfc_fast_order_preview', new FormData(form))
+			.then(function (response) {
+				if (!response.success) throw new Error(typeof response.data === 'string' ? response.data : 'Unable to calculate the preview.');
+				if (previewWindow.closed) return;
+				buildOrderPreview(previewWindow, response.data, snapshot);
+			})
+			.catch(function (error) {
+				if (!previewWindow.closed) previewWindow.document.body.textContent = error.message || 'Unable to calculate the preview.';
+			})
+			.then(function () { previewButton.disabled = false; });
 	});
 
 	document.getElementById('hfc-new-order').addEventListener('click', function (event) {
@@ -1035,19 +1185,23 @@
 		const line = document.createElement('div');
 		line.className = 'hfc-custom-line';
 		const details = document.createElement('div');
-		const title = document.createElement('strong');
-		title.textContent = name;
-		details.append(title, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
+		const nameInput = document.createElement('input');
+		nameInput.type = 'text';
+		nameInput.className = 'hfc-custom-name-input';
+		nameInput.name = prefix + '[name]';
+		nameInput.value = name;
+		nameInput.required = true;
+		nameInput.maxLength = 200;
+		nameInput.setAttribute('aria-label', 'Name for ' + (type === 'fee' ? 'fee' : 'custom product'));
+		details.append(nameInput, type === 'fee' ? ' (fee)' : ' (custom product)', taxable ? '' : ' — no tax');
 		line.appendChild(customLineIcon(type));
 		line.appendChild(details);
 		nameCell.appendChild(line);
-		[['type', type], ['name', name], ['amount', amount]].forEach(function (pair) {
-			const hidden = document.createElement('input');
-			hidden.type = 'hidden';
-			hidden.name = prefix + '[' + pair[0] + ']';
-			hidden.value = pair[1];
-			nameCell.appendChild(hidden);
-		});
+		const typeInput = document.createElement('input');
+		typeInput.type = 'hidden';
+		typeInput.name = prefix + '[type]';
+		typeInput.value = type;
+		nameCell.appendChild(typeInput);
 		if (taxable) {
 			const hidden = document.createElement('input');
 			hidden.type = 'hidden';
@@ -1061,7 +1215,16 @@
 			discountCell.appendChild(lineDiscountControl(prefix + '[discount]', prefix + '[discount_type]', name));
 		}
 		price.className = 'hfc-price';
-		price.textContent = amount;
+		const amountInput = document.createElement('input');
+		amountInput.type = 'number';
+		amountInput.className = 'hfc-price-input';
+		amountInput.name = prefix + '[amount]';
+		amountInput.min = type === 'fee' ? '' : '0.01';
+		amountInput.step = '0.01';
+		amountInput.value = amount;
+		amountInput.required = true;
+		amountInput.setAttribute('aria-label', 'Amount for ' + name);
+		price.appendChild(amountInput);
 		const qtyCell = document.createElement('td');
 		if (type === 'fee') {
 			const hidden = document.createElement('input');
