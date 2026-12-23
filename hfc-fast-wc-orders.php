@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.176
+ * Version: 1.3.178
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -1479,6 +1479,8 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		wp_send_json_success( array( 'empty' => true ) );
 	}
 	$order = false;
+	$response = null;
+	$error    = null;
 	try {
 		$data  = hfc_fast_order_parse( false );
 		$rates = hfc_fast_order_rates( $data );
@@ -1568,15 +1570,15 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		}
 		$s    = $data['ship'];
 		$zone = WC_Shipping_Zones::get_zone_matching_package( array( 'destination' => array( 'country' => $s['country'], 'state' => $s['state'], 'postcode' => $s['postcode'], 'city' => $s['city'], 'address' => $s['address_1'] ) ) );
-		wp_send_json_success( array(
+		$response = array(
 			'lines'       => $lines,
 			'custom'      => $custom,
 			'count'       => $count,
 			'subtotal'    => hfc_fast_order_money( $order->get_subtotal() ),
 			'subtotalInc' => hfc_fast_order_money( $gross ),
-			'fees'        => $fees > 0 ? hfc_fast_order_money( $fees ) : '',
-			'feesTax'     => $fees > 0 ? hfc_fast_order_money( $fees_tax ) : '',
-			'feesInc'     => $fees > 0 ? hfc_fast_order_money( $fees + $fees_tax ) : '',
+			'fees'        => 0.0 !== $fees ? hfc_fast_order_money( $fees ) : '',
+			'feesTax'     => 0.0 !== $fees ? hfc_fast_order_money( $fees_tax ) : '',
+			'feesInc'     => 0.0 !== $fees ? hfc_fast_order_money( $fees + $fees_tax ) : '',
 			'coupon'      => $neg( (float) $order->get_discount_total() ),
 			'couponTax'   => $neg( (float) $order->get_discount_tax() ),
 			'couponInc'   => $neg( (float) $order->get_discount_total() + (float) $order->get_discount_tax() ),
@@ -1596,18 +1598,18 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 			'zone'        => $zone ? $zone->get_zone_name() : '',
 			'classes'     => array_values( $classes ),
 			'notices'     => $notices,
-		) );
+		);
 	} catch ( Exception $exception ) {
-		if ( $order && ! is_wp_error( $order ) ) {
-			$order->delete( true );
-			$order = false;
-		}
-		wp_send_json_error( $exception->getMessage() );
+		$error = $exception->getMessage();
 	} finally {
 		if ( $order && ! is_wp_error( $order ) ) {
 			$order->delete( true );
 		}
 	}
+	if ( null !== $error ) {
+		wp_send_json_error( $error );
+	}
+	wp_send_json_success( $response );
 } );
 
 function hfc_fast_order_page() {
@@ -1683,6 +1685,7 @@ function hfc_fast_order_page() {
 		#hfc-items-table col:nth-child(10){width:48px}
 		#hfc-items-table input[type=number]{width:52px}
 		#hfc-items-table .hfc-price-input{width:76px!important}
+		#hfc-items-table .hfc-custom-name-input{box-sizing:border-box;width:100%;min-width:150px}
 		#hfc-items-table .hfc-line-discount{display:inline-flex;align-items:stretch;justify-content:flex-end;gap:6px}
 		#hfc-items-table .hfc-line-discount label{display:inline-flex;cursor:pointer}
 		#hfc-items-table .hfc-line-discount label:first-child span{border-radius:4px 0 0 4px}
@@ -1951,7 +1954,8 @@ function hfc_fast_order_page() {
 					<div class="hfc-action-row">
 						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update order and pay link">
 						<a class="button" id="hfc-view-order" aria-disabled="true">View in WC</a>
-						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order to customer</button>
+						<button type="button" class="button" id="hfc-preview-order">Preview order</button>
+						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email to customer</button>
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=hfc-fast-order' ) ); ?>" class="button button-small" id="hfc-new-order">Clear</a>
 					</div>
 				</div>
@@ -1960,7 +1964,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.176', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.178', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
