@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.166
+ * Version: 1.3.172
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -1653,8 +1653,8 @@ function hfc_fast_order_page() {
 		.hfc-order-lookup input{flex:1 1 auto;min-width:0}
 		.hfc-order-lookup .button{flex:0 0 auto}
 		#hfc-actions{display:flex;flex-direction:column;gap:8px}
-		#hfc-actions .hfc-action-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
-		#hfc-actions .hfc-action-row .button{margin:0}
+		#hfc-actions .hfc-action-row{display:flex;align-items:center;gap:6px;overflow-x:auto;white-space:nowrap}
+		#hfc-actions .hfc-action-row .button{flex:0 0 auto;margin:0}
 		#hfc-actions #hfc-view-order[aria-disabled=true]{color:#8c8f94;background:#f0f0f1;border-color:#c3c4c7;cursor:not-allowed;pointer-events:none}
 		.hfc-postcode-lookup{display:flex;align-items:center;gap:6px}
 		.hfc-postcode-lookup input{flex:1 1 auto;min-width:0;margin-bottom:0!important;background:#eaf4ff!important;border-color:#72aee6!important}
@@ -1947,12 +1947,10 @@ function hfc_fast_order_page() {
 				<h2>Select Action</h2>
 				<div id="hfc-actions">
 					<div class="hfc-action-row">
-						<a href="<?php echo esc_url( admin_url( 'admin.php?page=hfc-fast-order' ) ); ?>" class="button button-primary" id="hfc-new-order">Create new order</a>
-						<a class="button" id="hfc-view-order" aria-disabled="true">View Order in WC</a>
-					</div>
-					<div class="hfc-action-row">
-						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create order and payment link">
-						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order details to customer</button>
+						<a href="<?php echo esc_url( admin_url( 'admin.php?page=hfc-fast-order' ) ); ?>" class="button button-small" id="hfc-new-order">Clear</a>
+						<a class="button" id="hfc-view-order" aria-disabled="true">View in WC</a>
+						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update order and payment link">
+						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order to customer</button>
 					</div>
 				</div>
 			</div>
@@ -1960,7 +1958,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.166', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.172', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
