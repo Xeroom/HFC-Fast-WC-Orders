@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.181
+ * Version: 1.3.182
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -1975,7 +1975,7 @@ function hfc_fast_order_page() {
 	</div>
 	<?php
 	$hfc_email_base_color = sanitize_hex_color( (string) get_option( 'woocommerce_email_base_color', '#96588a' ) ) ?: '#96588a';
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.181', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.182', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
@@ -2155,11 +2155,54 @@ add_action( 'wp_ajax_hfc_fast_order_email', function () {
 		$content = is_string( $content ) && '' !== trim( $content ) ? trim( $content ) . "\n\n" : '';
 		return $content . 'Please check the order is correct and click the payment link to pay.';
 	};
+	$email_title = static function ( $title ) use ( $order ) {
+		return 'New unpaid order created - Order No ' . $order->get_order_number();
+	};
+	$email_html = 'text/html' === (string) $emails['WC_Email_Customer_Invoice']->get_content_type();
+	$make_marker = static function ( string $type, bool $html ): string {
+		if ( ! $html ) {
+			return 'fee' === $type ? '[FEE] ' : '[SPECIAL ORDER] ';
+		}
+		return 'fee' === $type
+			? '<span style="display:inline-block;padding:2px 7px;border:1px solid #2271b1;border-radius:3px;background:#f0f0f1;color:#2271b1;font-family:Arial,sans-serif;font-size:10px;font-weight:700;line-height:16px;vertical-align:middle">FEE</span>'
+			: '<span style="display:inline-block;padding:2px 7px;border:2px solid #b21d2a;border-radius:12px;background:#b21d2a;color:#fff;font-family:Arial,sans-serif;font-size:10px;font-weight:700;line-height:14px;vertical-align:middle">&#9733; SPECIAL ORDER &#9733;</span>';
+	};
+	$item_marker = static function ( $item_name, $item ) use ( $email_html, $make_marker ) {
+		if ( '' === (string) $item->get_meta( '_hfc_custom' ) ) {
+			return $item_name;
+		}
+		$marker = $make_marker( $item instanceof WC_Order_Item_Fee ? 'fee' : 'product', $email_html );
+		return $email_html ? $marker . '<br>' . $item_name : $marker . $item_name;
+	};
+	$fee_marker = static function ( $totals, $totals_order ) use ( $order, $email_html, $make_marker ) {
+		if ( $totals_order->get_id() !== $order->get_id() || ! is_array( $totals ) ) {
+			return $totals;
+		}
+		foreach ( $order->get_fees() as $fee ) {
+			if ( '' === (string) $fee->get_meta( '_hfc_custom' ) ) {
+				continue;
+			}
+			$key = 'fee_' . $fee->get_id();
+			if ( isset( $totals[ $key ]['label'] ) ) {
+				$marker = $make_marker( 'fee', $email_html );
+				$totals[ $key ]['label'] = $email_html ? $marker . '<br>' . $totals[ $key ]['label'] : $marker . $totals[ $key ]['label'];
+			}
+		}
+		return $totals;
+	};
 	add_filter( 'woocommerce_email_additional_content_customer_invoice', $additional_content, 10, 1 );
+	add_filter( 'woocommerce_email_subject_customer_invoice', $email_title, 10, 1 );
+	add_filter( 'woocommerce_email_heading_customer_invoice', $email_title, 10, 1 );
+	add_filter( 'woocommerce_order_item_name', $item_marker, 10, 2 );
+	add_filter( 'woocommerce_get_order_item_totals', $fee_marker, 10, 2 );
 	try {
 		$emails['WC_Email_Customer_Invoice']->trigger( $order->get_id(), $order );
 	} finally {
 		remove_filter( 'woocommerce_email_additional_content_customer_invoice', $additional_content, 10 );
+		remove_filter( 'woocommerce_email_subject_customer_invoice', $email_title, 10 );
+		remove_filter( 'woocommerce_email_heading_customer_invoice', $email_title, 10 );
+		remove_filter( 'woocommerce_order_item_name', $item_marker, 10 );
+		remove_filter( 'woocommerce_get_order_item_totals', $fee_marker, 10 );
 	}
 	$order->add_order_note( 'Order details emailed to ' . $order->get_billing_email() . ' from Fast Order Entry.' );
 	wp_send_json_success( 'Order details emailed to ' . $order->get_billing_email() . '.' );
