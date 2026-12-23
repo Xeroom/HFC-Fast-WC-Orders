@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.179
+ * Version: 1.3.180
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -1570,6 +1570,10 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 		}
 		$s    = $data['ship'];
 		$zone = WC_Shipping_Zones::get_zone_matching_package( array( 'destination' => array( 'country' => $s['country'], 'state' => $s['state'], 'postcode' => $s['postcode'], 'city' => $s['city'], 'address' => $s['address_1'] ) ) );
+		$format_address = static function ( string $address ): string {
+			$address = preg_replace( '/<br\s*\/?>/i', "\n", $address );
+			return trim( html_entity_decode( wp_strip_all_tags( (string) $address ), ENT_QUOTES, get_bloginfo( 'charset' ) ) );
+		};
 		$response = array(
 			'lines'       => $lines,
 			'custom'      => $custom,
@@ -1598,6 +1602,10 @@ add_action( 'wp_ajax_hfc_fast_order_preview', function () {
 			'zone'        => $zone ? $zone->get_zone_name() : '',
 			'classes'     => array_values( $classes ),
 			'notices'     => $notices,
+			'billingAddress'  => $format_address( $order->get_formatted_billing_address() ),
+			'shippingAddress' => $format_address( $order->get_formatted_shipping_address() ),
+			'billingEmail'    => $order->get_billing_email(),
+			'billingPhone'    => $order->get_billing_phone(),
 		);
 	} catch ( Exception $exception ) {
 		$error = $exception->getMessage();
@@ -1887,7 +1895,7 @@ function hfc_fast_order_page() {
 					<label for="hfc-existing-order">Existing order number</label>
 					<div class="hfc-order-lookup">
 						<input id="hfc-existing-order" name="amend_order_number" type="text" inputmode="numeric" placeholder="Enter order number" autocomplete="off">
-						<button type="button" class="button button-small" id="hfc-load-order">Load order</button>
+						<button type="button" class="button button-small" id="hfc-load-order">Load</button>
 					</div>
 					<label for="hfc-customer-search">Search existing customers</label>
 					<input id="hfc-customer-search" type="search" placeholder="Name or email…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-customer-results">
@@ -1954,9 +1962,9 @@ function hfc_fast_order_page() {
 				<h2>Select Action</h2>
 				<div id="hfc-actions">
 					<div class="hfc-action-row">
-						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update order and pay link">
+						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update and pay link">
 						<a class="button" id="hfc-view-order" aria-disabled="true">View in WC</a>
-						<button type="button" class="button" id="hfc-preview-order">Preview order</button>
+						<button type="button" class="button" id="hfc-preview-order">Preview</button>
 						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email to customer</button>
 						<a href="<?php echo esc_url( admin_url( 'admin.php?page=hfc-fast-order' ) ); ?>" class="button button-small" id="hfc-new-order">Clear</a>
 					</div>
@@ -1966,7 +1974,8 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.179', true );
+	$hfc_email_base_color = sanitize_hex_color( (string) get_option( 'woocommerce_email_base_color', '#96588a' ) ) ?: '#96588a';
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.180', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
@@ -1974,6 +1983,15 @@ function hfc_fast_order_page() {
 		'priceDecimals' => wc_get_price_decimals(),
 		'draftKey'    => 'hfc-fast-order-draft-' . get_current_user_id() . '-' . substr( wp_hash( get_site_url() . '|' . get_current_blog_id() ), 0, 12 ),
 		'orderId'     => $order && 'hfc-fast-orders' === $order->get_created_via() ? $order->get_id() : 0,
+		'email'       => array(
+			'siteName'          => get_bloginfo( 'name' ),
+			'headerImage'       => esc_url_raw( (string) get_option( 'woocommerce_email_header_image', '' ) ),
+			'baseColor'         => $hfc_email_base_color,
+			'backgroundColor'   => sanitize_hex_color( (string) get_option( 'woocommerce_email_background_color', '#f7f7f7' ) ) ?: '#f7f7f7',
+			'bodyBackground'    => sanitize_hex_color( (string) get_option( 'woocommerce_email_body_background_color', '#ffffff' ) ) ?: '#ffffff',
+			'textColor'         => sanitize_hex_color( (string) get_option( 'woocommerce_email_text_color', '#3c3c3c' ) ) ?: '#3c3c3c',
+			'headerTextColor'   => wc_light_or_dark( $hfc_email_base_color, '#202020', '#ffffff' ),
+		),
 	) );
 }
 
