@@ -719,18 +719,9 @@
 			const control = form.elements[name];
 			return control ? control.value.trim() : '';
 		}
-		const billingNames = ['first_name', 'last_name', 'email', 'phone', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country'];
-		const shippingNames = ['first_name', 'last_name', 'address_1', 'address_2', 'city', 'state', 'postcode', 'country'];
-		const billing = billingNames.map(function (name) { return field(name); }).filter(Boolean);
-		const shipDifferent = document.getElementById('hfc-ship-different').checked;
-		const shipping = shippingNames.map(function (name) {
-			return field((shipDifferent ? 'ship_' : '') + name);
-		}).filter(Boolean);
 		return {
-			billing: billing,
-			shipping: shipping,
+			customerName: [field('first_name'), field('last_name')].filter(Boolean).join(' '),
 			customerNote: field('customer_note'),
-			privateNote: field('private_note'),
 			lines: Array.from(items.querySelectorAll('tr[data-hfc-product]')).map(function (row) {
 				const product = JSON.parse(row.dataset.hfcProduct);
 				return {
@@ -761,27 +752,52 @@
 		doc.head.replaceChildren();
 		doc.body.replaceChildren();
 		doc.title = 'Order preview';
+		const email = hfcFastOrder.email || {};
+		const validColor = function (value, fallback) {
+			return /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(value || '') ? value : fallback;
+		};
+		const baseColor = validColor(email.baseColor, '#96588a');
+		const backgroundColor = validColor(email.backgroundColor, '#f7f7f7');
+		const bodyBackground = validColor(email.bodyBackground, '#ffffff');
+		const textColor = validColor(email.textColor, '#3c3c3c');
+		const headerTextColor = validColor(email.headerTextColor, '#ffffff');
+		const viewport = doc.createElement('meta');
+		viewport.name = 'viewport';
+		viewport.content = 'width=device-width, initial-scale=1';
+		doc.head.appendChild(viewport);
 		const style = doc.createElement('style');
-		style.textContent = 'body{font:14px/1.45 Arial,sans-serif;color:#1d2327;margin:32px auto;max-width:900px;padding:0 24px}h1{margin-bottom:4px}.notice{color:#646970;margin:0 0 24px}.columns{display:flex;gap:48px}.columns section{flex:1}table{width:100%;border-collapse:collapse;margin:24px 0}th,td{border-bottom:1px solid #dcdcde;padding:8px;text-align:left;vertical-align:top}th.number,td.number{text-align:right}.totals{margin-left:auto;width:360px}.notes{white-space:pre-wrap}.actions{margin-top:24px;text-align:right}@media print{.actions{display:none}}';
+		style.textContent = 'body{margin:0;padding:32px 12px;font:14px/1.5 Arial,sans-serif;background:' + backgroundColor + ';color:' + textColor + '}#wrapper{width:100%;max-width:660px;margin:0 auto}#header{padding:32px 28px;background:' + baseColor + ';color:' + headerTextColor + ';text-align:center}#header img{display:inline-block;max-width:260px;max-height:90px;margin-bottom:12px}#header h1{margin:0;font-size:24px;font-weight:700}#body{background:' + bodyBackground + ';padding:32px 36px;border-radius:0 0 4px 4px;box-shadow:0 1px 4px rgba(0,0,0,.12)}h2{margin:28px 0 12px;color:' + baseColor + ';font-size:18px}.items{width:100%;border-collapse:collapse;margin:24px 0}.items th,.items td{padding:10px 8px;border:1px solid #e5e5e5;text-align:left;vertical-align:top;overflow-wrap:anywhere}.items th{background:' + backgroundColor + ';font-weight:700}.items .number{text-align:right;white-space:nowrap}.totals{width:100%;max-width:340px;margin:20px 0 0 auto;border-collapse:collapse}.totals th,.totals td{padding:7px 8px;border-bottom:1px solid #e5e5e5}.totals th{text-align:left}.totals td{text-align:right;white-space:nowrap}.totals .grand th,.totals .grand td{color:' + baseColor + ';font-size:17px;border-bottom:0;font-weight:700}.addresses{display:flex;gap:36px;margin-top:28px}.address{flex:1;min-width:0}.address h2{margin-top:0}.address-content{line-height:1.7;overflow-wrap:anywhere;white-space:pre-line}.customer-note{padding:16px;background:' + backgroundColor + ';white-space:pre-wrap}.preview-note{margin:24px 0 0;padding-top:18px;border-top:1px solid #e5e5e5;color:#787878;font-size:12px;text-align:center}.actions{margin-top:18px;text-align:right}@media(max-width:560px){body{padding:0}#body{padding:24px 18px}.addresses{display:block}.address+ .address{margin-top:24px}.items{font-size:12px}.items th,.items td{padding:7px 5px}.items .number{white-space:normal}.totals{max-width:none}}@media print{body{padding:0;background:#fff}#wrapper{max-width:none}#header,#body{box-shadow:none}.actions,.preview-note{display:none}}';
 		doc.head.appendChild(style);
-		appendPreviewText(doc, doc.body, 'h1', 'Order preview');
-		appendPreviewText(doc, doc.body, 'p', 'Draft preview — no WooCommerce order has been created or updated.').className = 'notice';
-
-		const columns = doc.createElement('div');
-		columns.className = 'columns';
-		const billing = doc.createElement('section');
-		appendPreviewText(doc, billing, 'h2', 'Billing');
-		snapshot.billing.forEach(function (value) { appendPreviewText(doc, billing, 'div', value); });
-		const shipping = doc.createElement('section');
-		appendPreviewText(doc, shipping, 'h2', 'Shipping');
-		snapshot.shipping.forEach(function (value) { appendPreviewText(doc, shipping, 'div', value); });
-		columns.append(billing, shipping);
-		doc.body.appendChild(columns);
+		const wrapper = doc.createElement('div');
+		wrapper.id = 'wrapper';
+		const header = doc.createElement('div');
+		header.id = 'header';
+		if (email.headerImage) {
+			try {
+				const imageUrl = new URL(email.headerImage, window.location.href);
+				if (['http:', 'https:'].includes(imageUrl.protocol)) {
+					const image = doc.createElement('img');
+					image.src = imageUrl.href;
+					image.alt = email.siteName || 'Store logo';
+					header.appendChild(image);
+				}
+			} catch (error) {
+				// Ignore an invalid configured email image.
+			}
+		} else {
+			appendPreviewText(doc, header, 'h1', email.siteName || 'Store');
+		}
+		const bodyElement = doc.createElement('div');
+		bodyElement.id = 'body';
+		appendPreviewText(doc, bodyElement, 'h2', 'Invoice details');
+		appendPreviewText(doc, bodyElement, 'p', snapshot.customerName ? 'Hi ' + snapshot.customerName + ',' : 'Hi,');
+		appendPreviewText(doc, bodyElement, 'p', 'Please review the details below. A payment link will be provided after the invoice is created.');
 
 		const table = doc.createElement('table');
+		table.className = 'items';
 		const head = doc.createElement('thead');
 		const headRow = doc.createElement('tr');
-		['Item', 'Price', 'Qty', 'Before disc.', 'Discount', 'After disc.', 'VAT', 'Inc. total'].forEach(function (label, index) {
+		['Product', 'Quantity', 'Price'].forEach(function (label, index) {
 			const cell = appendPreviewText(doc, headRow, 'th', label);
 			if (index > 0) cell.className = 'number';
 		});
@@ -792,39 +808,54 @@
 		snapshot.lines.forEach(function (item) {
 			const line = linesById.get(String(item.id));
 			if (!line) return;
-			appendPreviewRow(doc, body, [item.name, line.price, item.quantity, line.subtotal, line.discount, line.total, line.tax, line.gross]);
+			appendPreviewRow(doc, body, [item.name, item.quantity, line.gross]);
 		});
 		snapshot.custom.forEach(function (item) {
 			const values = data.custom[item.index];
 			if (!values) return;
-			appendPreviewRow(doc, body, [item.name, values.price, item.quantity, values.subtotal, values.discount, values.total, values.tax, values.gross]);
+			appendPreviewRow(doc, body, [item.name, item.quantity, values.gross]);
 		});
 		table.appendChild(body);
-		doc.body.appendChild(table);
+		bodyElement.appendChild(table);
 
 		const totals = doc.createElement('table');
 		totals.className = 'totals';
-		[['Items subtotal', data.subtotal], ['Fees', data.fees], ['Discount', data.discountAll], ['Shipping', data.shipping], ['VAT', data.taxTotal], ['Order total', data.total]].forEach(function (entry) {
+		[['Subtotal', data.subtotal], ['Fees', data.fees], ['Discount', data.discountAll], ['Shipping', data.shipping], ['VAT', data.taxTotal], ['Total', data.total]].forEach(function (entry, index) {
 			const row = doc.createElement('tr');
+			if (index === 5) row.className = 'grand';
 			appendPreviewText(doc, row, 'th', entry[0]);
-			appendPreviewText(doc, row, 'td', String(entry[1] || '—')).className = 'number';
+			appendPreviewText(doc, row, 'td', String(entry[1] || '—'));
 			totals.appendChild(row);
 		});
-		doc.body.appendChild(totals);
+		bodyElement.appendChild(totals);
+
+		const addresses = doc.createElement('div');
+		addresses.className = 'addresses';
+		const billing = doc.createElement('section');
+		billing.className = 'address';
+		appendPreviewText(doc, billing, 'h2', 'Billing address');
+		appendPreviewText(doc, billing, 'div', data.billingAddress || '').className = 'address-content';
+		if (data.billingEmail) appendPreviewText(doc, billing, 'div', data.billingEmail).className = 'address-content';
+		if (data.billingPhone) appendPreviewText(doc, billing, 'div', data.billingPhone).className = 'address-content';
+		const shipping = doc.createElement('section');
+		shipping.className = 'address';
+		appendPreviewText(doc, shipping, 'h2', 'Shipping address');
+		appendPreviewText(doc, shipping, 'div', data.shippingAddress || '').className = 'address-content';
+		addresses.append(billing, shipping);
+		bodyElement.appendChild(addresses);
 		if (snapshot.customerNote) {
-			appendPreviewText(doc, doc.body, 'h2', 'Customer note');
-			appendPreviewText(doc, doc.body, 'div', snapshot.customerNote).className = 'notes';
+			appendPreviewText(doc, bodyElement, 'h2', 'Customer note');
+			appendPreviewText(doc, bodyElement, 'div', snapshot.customerNote).className = 'customer-note';
 		}
-		if (snapshot.privateNote) {
-			appendPreviewText(doc, doc.body, 'h2', 'Private note');
-			appendPreviewText(doc, doc.body, 'div', snapshot.privateNote).className = 'notes';
-		}
+		appendPreviewText(doc, bodyElement, 'p', 'Preview only — no customer email has been sent and no WooCommerce invoice has been created.').className = 'preview-note';
+		wrapper.append(header, bodyElement);
+		doc.body.appendChild(wrapper);
 		const actions = doc.createElement('div');
 		actions.className = 'actions';
 		const print = appendPreviewText(doc, actions, 'button', 'Print');
 		print.type = 'button';
 		print.addEventListener('click', function () { previewWindow.print(); });
-		doc.body.appendChild(actions);
+		wrapper.appendChild(actions);
 		previewWindow.focus();
 	}
 
@@ -1306,7 +1337,7 @@
 	function loadOrder(order) {
 		amendOrderId.value = String(order.id);
 		document.getElementById('hfc-existing-order').value = String(order.number);
-		submitOrder.value = 'Amend order and payment link';
+		submitOrder.value = 'Amend and pay link';
 		customerId.value = String(order.customer_id || 0);
 		fields.forEach(function (name) {
 			if (form.elements[name]) form.elements[name].value = order.billing[name] || '';
@@ -1481,7 +1512,7 @@
 		});
 		shippingChoiceTouched = document.getElementById('hfc-shipping-choice-touched').value === '1';
 		if (amendOrderId.value !== '0') {
-			submitOrder.value = 'Amend order and payment link';
+			submitOrder.value = 'Amend and pay link';
 			customerSelected.textContent = 'Amending existing order #' + (document.getElementById('hfc-existing-order').value || amendOrderId.value);
 		}
 		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
