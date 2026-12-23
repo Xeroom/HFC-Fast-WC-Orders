@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.185
+ * Version: 1.3.188
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -130,7 +130,7 @@ function hfc_fast_order_product_family_ids( array $ids ): array {
 
 function hfc_fast_order_search_catalog(): array {
 	$version   = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-	$cache_key = 'hfc_product_search_catalog_v13_' . $version;
+	$cache_key = 'hfc_product_search_catalog_v15_' . $version;
 	$catalog   = get_transient( $cache_key );
 	if ( ! is_array( $catalog ) ) {
 		$catalog = array();
@@ -385,7 +385,14 @@ function hfc_fast_order_details( $product ) {
 function hfc_fast_order_product_data( $product ) {
 	$sku  = hfc_fast_order_sku( $product );
 	$full = html_entity_decode( wp_strip_all_tags( $product->get_name() ), ENT_QUOTES, get_bloginfo( 'charset' ) );
-	if ( $product->is_type( 'variation' ) && ! str_contains( strtoupper( $sku ), 'LED' ) && ! preg_match( '/\b(?:NON[\s-]*LED|NLED)\b/i', $sku ) ) {
+	$variation_option_text = $product->is_type( 'variation' )
+		? implode( ' ', hfc_fast_order_variation_values( $product ) )
+		: '';
+	$variation_option_has_led = $product->is_type( 'variation' )
+		&& 1 === preg_match( '/\bLED\b/i', $variation_option_text )
+		&& 0 === preg_match( '/\b(?:NON[\s-]*LED|NO[\s-]*LIGHT|NLED)\b/i', $variation_option_text )
+		&& 0 === preg_match( '/NON[\s-]*LED|NO[\s-]*LIGHT|NLED/i', $sku );
+	if ( $product->is_type( 'variation' ) && ! str_contains( strtoupper( $sku ), 'LED' ) && 0 === preg_match( '/NON[\s-]*LED|NLED|NO[\s-]*LIGHT/i', $sku ) ) {
 		$full = trim( (string) preg_replace( '/\bLED\b[\s-]*/i', '', $full ) );
 	}
 	$data = array_merge( hfc_fast_order_details( $product ), array(
@@ -395,7 +402,7 @@ function hfc_fast_order_product_data( $product ) {
 		'price' => html_entity_decode( wp_strip_all_tags( wc_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, get_bloginfo( 'charset' ) ),
 		'unit_price' => (float) $product->get_price(),
 	) );
-	$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
+	$data['is_led'] = $variation_option_has_led || hfc_fast_order_is_led_search_product( $data );
 	$data['search_type'] = hfc_fast_order_search_product_type( $data );
 	return $data;
 }
@@ -417,7 +424,7 @@ function hfc_fast_order_search_product_type( array $data ): string {
 		(bool) preg_match( '/\b(?:drop\s*rod|extension\s+rod|downrod)\b/', $text ) => 'drop_rod',
 		(bool) preg_match( '/\b(?:wall\s+fan|wall\s+mount\s+fan)\b/', $text ) => 'wall_fan',
 		(bool) preg_match( '/\b(?:flush\s*\/\s*hugger|flush\s+mount|low[\s-]+profile|hugger(?:\s+fan)?)\b/', $text ) => 'hugger',
-		(bool) preg_match( '/\bcontrols?\b/', $category_text ) || ( ! str_contains( $sku, 'FAN' ) && (bool) preg_match( '/\b(?:control|receiver|remote)\b/', $text ) ) => 'control',
+		(bool) preg_match( '/\bcontrols?\b/', $category_text ) || ( ! str_contains( $sku, 'FAN' ) && 0 === preg_match( '/\b(?:fan|ceiling\s+fan)\b/', $text ) && (bool) preg_match( '/\b(?:control|receiver|remote)\b/', $text ) ) => 'control',
 		str_contains( $sku, 'FAN' ) => 'fan',
 		(bool) preg_match( '/\b(?:fan|ceiling\s+fan)\b/', $text ) => 'fan',
 		default => 'other',
@@ -489,7 +496,8 @@ function hfc_fast_order_search_type_matches( array $data, string $term ): bool {
 		'control' => 'control',
 		'fan' => 'fan',
 	) as $phrase => $expected ) {
-		if ( ! preg_match( '/(?:^|\s)' . preg_quote( $phrase, '/' ) . '(?:\s|$)/i', $term ) ) {
+		$phrase_pattern = 'control' === $phrase ? 'controls?' : preg_quote( $phrase, '/' );
+		if ( ! preg_match( '/(?:^|\s)' . $phrase_pattern . '(?:\s|$)/i', $term ) ) {
 			continue;
 		}
 		return 'fan' === $expected ? in_array( $type, array( 'fan', 'hugger', 'wall_fan' ), true ) : $type === $expected;
@@ -498,7 +506,8 @@ function hfc_fast_order_search_type_matches( array $data, string $term ): bool {
 }
 
 function hfc_fast_order_search_led_matches( array $data, bool $requested ): bool {
-	return hfc_fast_order_is_led_search_product( $data ) === $requested;
+	$is_led = array_key_exists( 'is_led', $data ) ? (bool) $data['is_led'] : hfc_fast_order_is_led_search_product( $data );
+	return $is_led === $requested;
 }
 
 function hfc_fast_order_sku_query_matches( array $data, string $term ): bool {
@@ -542,6 +551,13 @@ function hfc_fast_order_search_data_matches( array $data, string $term, bool $fu
 	$sku = strtoupper( (string) ( $data['sku'] ?? '' ) );
 	$zephyr_query = 1 === preg_match( '/\b(?:zephyr|henz)\b/i', $term );
 	$zephyr_product = false !== strpos( $sku, 'HENZ' );
+	$zephyr_product = $zephyr_product
+		|| 1 === preg_match( '/\b(?:zephyr|henz)\b/i', implode( ' ', array(
+			(string) ( $data['name'] ?? '' ),
+			(string) ( $data['full'] ?? '' ),
+			(string) ( $data['parent_context'] ?? '' ),
+			implode( ' ', $data['categories'] ?? array() ),
+		) ) );
 	if ( $zephyr_query && ! $zephyr_product ) {
 		return false;
 	}
@@ -586,7 +602,7 @@ function hfc_fast_order_search_data_matches( array $data, string $term, bool $fu
 		$searchable .= ' light wood';
 	}
 	$text_term  = strtolower( trim( $term ) );
-	$text_term  = (string) preg_replace( '/\b(?:drop\s+rod|wall\s+fan|hugger|control|led|fan)\b/i', ' ', $text_term );
+	$text_term  = (string) preg_replace( '/\b(?:drop\s+rod|wall\s+fan|hugger|controls?|led|fan)\b/i', ' ', $text_term );
 	$terms      = preg_split( '/\s+/', strtolower( (string) preg_replace( '/[^a-z0-9]+/i', ' ', $text_term ) ) );
 	foreach ( array_filter( (array) $terms ) as $search_term ) {
 		if ( preg_match( '/^\d+$/', $search_term ) && is_numeric( $search_term ) ) {
@@ -620,7 +636,8 @@ function hfc_fast_order_search_categories_match( array $data, string $term ): bo
 		'control'  => '/\bcontrol(?:s)?\b/',
 	);
 	foreach ( $rules as $phrase => $pattern ) {
-		$selected = preg_match( '/(?:^|\s)' . preg_quote( $phrase, '/' ) . '(?:\s|$)/i', $term );
+		$phrase_pattern = 'control' === $phrase ? 'controls?' : preg_quote( $phrase, '/' );
+		$selected = preg_match( '/(?:^|\s)' . $phrase_pattern . '(?:\s|$)/i', $term );
 		$search_text = $category_text;
 		if ( 'hugger' === $phrase ) {
 			$search_text .= ' ' . (string) ( $data['name'] ?? '' ) . ' ' . (string) ( $data['full'] ?? '' ) . ' ' . (string) ( $data['sku'] ?? '' );
@@ -691,7 +708,7 @@ function hfc_fast_order_merge_product_data( array $candidates ): array {
 
 function hfc_fast_order_search_family_candidates( string $term ): array {
 	$broad_term = hfc_fast_order_broad_search_term( $term );
-	$broad_term = trim( (string) preg_replace( '/\b(?:drop\s+rod|wall\s+fan|hugger|control|fan)\b/i', ' ', $broad_term ) );
+	$broad_term = trim( (string) preg_replace( '/\b(?:drop\s+rod|wall\s+fan|hugger|controls?|fan)\b/i', ' ', $broad_term ) );
 	$broad_term = trim( (string) preg_replace( '/\s+/', ' ', $broad_term ) );
 	$search_terms = '' === $broad_term ? array() : array( $broad_term );
 	if ( preg_match( '/\bzephyr\b/i', $term ) ) {
@@ -999,7 +1016,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v57_' . $mode . '_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v60_' . $mode . '_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -1049,7 +1066,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 		|| $led_requested
 		|| 0 !== preg_match( '/\bnon[\s-]*led\b|\bno[\s-]*light\b|\bnled\b/i', $term );
 	foreach ( $candidates as $data ) {
-		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
+		$data['is_led'] = ! empty( $data['is_led'] ) || hfc_fast_order_is_led_search_product( $data );
 		$data['search_type'] = hfc_fast_order_search_product_type( $data );
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
 		$matches_search = ! $is_excluded
@@ -1079,7 +1096,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 			continue;
 		}
 		$is_excluded = hfc_fast_order_is_excluded_search_product( $data );
-		$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
+		$data['is_led'] = ! empty( $data['is_led'] ) || hfc_fast_order_is_led_search_product( $data );
 		if ( ! $is_excluded
 			&& hfc_fast_order_search_data_matches( $data, $term, 'full' === $mode )
 			&& hfc_fast_order_search_type_matches( $data, $term )
@@ -1984,7 +2001,7 @@ function hfc_fast_order_page() {
 	</div>
 	<?php
 	$hfc_email_base_color = sanitize_hex_color( (string) get_option( 'woocommerce_email_base_color', '#96588a' ) ) ?: '#96588a';
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.185', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.188', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
