@@ -727,6 +727,7 @@
 				return {
 					id: product.id,
 					name: product.full || product.name,
+					image: product.image || '',
 					quantity: row.querySelector('input[name^="items["]').value
 				};
 			}),
@@ -766,7 +767,7 @@
 		viewport.content = 'width=device-width, initial-scale=1';
 		doc.head.appendChild(viewport);
 		const style = doc.createElement('style');
-		style.textContent = 'body{margin:0;padding:32px 12px;font:14px/1.5 Arial,sans-serif;background:' + backgroundColor + ';color:' + textColor + '}#wrapper{width:100%;max-width:660px;margin:0 auto}#header{padding:32px 28px;background:' + baseColor + ';color:' + headerTextColor + ';text-align:center}#header img{display:inline-block;max-width:260px;max-height:90px;margin-bottom:12px}#header h1{margin:0;font-size:24px;font-weight:700}#body{background:' + bodyBackground + ';padding:32px 36px;border-radius:0 0 4px 4px;box-shadow:0 1px 4px rgba(0,0,0,.12)}h2{margin:28px 0 12px;color:' + baseColor + ';font-size:18px}.items{width:100%;border-collapse:collapse;margin:24px 0}.items th,.items td{padding:10px 8px;border:1px solid #e5e5e5;text-align:left;vertical-align:top;overflow-wrap:anywhere}.items th{background:' + backgroundColor + ';font-weight:700}.items .number{text-align:right;white-space:nowrap}.totals{width:100%;max-width:340px;margin:20px 0 0 auto;border-collapse:collapse}.totals th,.totals td{padding:7px 8px;border-bottom:1px solid #e5e5e5}.totals th{text-align:left}.totals td{text-align:right;white-space:nowrap}.totals .grand th,.totals .grand td{color:' + baseColor + ';font-size:17px;border-bottom:0;font-weight:700}.addresses{display:flex;gap:36px;margin-top:28px}.address{flex:1;min-width:0}.address h2{margin-top:0}.address-content{line-height:1.7;overflow-wrap:anywhere;white-space:pre-line}.customer-note{padding:16px;background:' + backgroundColor + ';white-space:pre-wrap}.preview-note{margin:24px 0 0;padding-top:18px;border-top:1px solid #e5e5e5;color:#787878;font-size:12px;text-align:center}.actions{margin-top:18px;text-align:right}@media(max-width:560px){body{padding:0}#body{padding:24px 18px}.addresses{display:block}.address+ .address{margin-top:24px}.items{font-size:12px}.items th,.items td{padding:7px 5px}.items .number{white-space:normal}.totals{max-width:none}}@media print{body{padding:0;background:#fff}#wrapper{max-width:none}#header,#body{box-shadow:none}.actions,.preview-note{display:none}}';
+		style.textContent = 'body{margin:0;padding:32px 12px;font:14px/1.5 Arial,sans-serif;background:' + backgroundColor + ';color:' + textColor + '}#wrapper{width:100%;max-width:660px;margin:0 auto}#header{padding:32px 28px;background:' + baseColor + ';color:' + headerTextColor + ';text-align:center}#header img{display:inline-block;max-width:260px;max-height:90px;margin-bottom:12px}#header h1{margin:0;font-size:24px;font-weight:700}#body{background:' + bodyBackground + ';padding:32px 36px;border-radius:0 0 4px 4px;box-shadow:0 1px 4px rgba(0,0,0,.12)}h2{margin:28px 0 12px;color:' + baseColor + ';font-size:18px}.items{width:100%;border-collapse:collapse;margin:24px 0}.items th,.items td{padding:10px 8px;border:1px solid #e5e5e5;text-align:left;vertical-align:middle;overflow-wrap:anywhere}.items th{background:' + backgroundColor + ';font-weight:700}.items .number{text-align:right;white-space:nowrap}.product{display:flex;align-items:center;gap:12px}.product img{flex:0 0 48px;width:48px;height:48px;object-fit:contain}.totals{width:100%;max-width:340px;margin:20px 0 0 auto;border-collapse:collapse}.totals th,.totals td{padding:7px 8px;border-bottom:1px solid #e5e5e5}.totals th{text-align:left}.totals td{text-align:right;white-space:nowrap}.totals .grand th,.totals .grand td{color:' + baseColor + ';font-size:17px;border-bottom:0;font-weight:700}.addresses{display:flex;gap:36px;margin-top:28px}.address{flex:1;min-width:0}.address h2{margin-top:0}.address-content{line-height:1.7;overflow-wrap:anywhere;white-space:pre-line}.customer-note{padding:16px;background:' + backgroundColor + ';white-space:pre-wrap}.preview-note{margin:24px 0 0;padding-top:18px;border-top:1px solid #e5e5e5;color:#787878;font-size:12px;text-align:center}.actions{margin-top:18px;text-align:right}@media(max-width:560px){body{padding:0}#body{padding:24px 18px}.addresses{display:block}.address+ .address{margin-top:24px}.items{font-size:12px}.items th,.items td{padding:7px 5px}.items .number{white-space:normal}.product{gap:6px}.product img{width:36px;height:36px;flex-basis:36px}.totals{max-width:none}}@media print{body{padding:0;background:#fff}#wrapper{max-width:none}#header,#body{box-shadow:none}.actions,.preview-note{display:none}}';
 		doc.head.appendChild(style);
 		const wrapper = doc.createElement('div');
 		wrapper.id = 'wrapper';
@@ -808,7 +809,7 @@
 		snapshot.lines.forEach(function (item) {
 			const line = linesById.get(String(item.id));
 			if (!line) return;
-			appendPreviewRow(doc, body, [item.name, item.quantity, line.gross]);
+			appendPreviewRow(doc, body, [item.name, item.quantity, line.gross], item.image);
 		});
 		snapshot.custom.forEach(function (item) {
 			const values = data.custom[item.index];
@@ -859,10 +860,30 @@
 		previewWindow.focus();
 	}
 
-	function appendPreviewRow(doc, body, values) {
+	function appendPreviewRow(doc, body, values, imageUrl) {
 		const row = doc.createElement('tr');
 		values.forEach(function (value, index) {
-			const cell = appendPreviewText(doc, row, 'td', String(value || '—'));
+			const cell = doc.createElement('td');
+			if (index === 0 && imageUrl) {
+				const product = doc.createElement('div');
+				product.className = 'product';
+				try {
+					const url = new URL(imageUrl, window.location.href);
+					if (['http:', 'https:'].includes(url.protocol)) {
+						const image = doc.createElement('img');
+						image.src = url.href;
+						image.alt = '';
+						product.appendChild(image);
+					}
+				} catch (error) {
+					// Ignore an invalid product thumbnail URL.
+				}
+				appendPreviewText(doc, product, 'span', String(value || '—'));
+				cell.appendChild(product);
+			} else {
+				cell.textContent = String(value || '—');
+			}
+			row.appendChild(cell);
 			if (index > 0) cell.className = 'number';
 		});
 		body.appendChild(row);
