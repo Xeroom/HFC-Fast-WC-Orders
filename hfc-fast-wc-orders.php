@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.172
+ * Version: 1.3.176
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -1372,12 +1372,14 @@ function hfc_fast_order_build( $order, $data, $rates, &$notices, $persist = true
 	$order->set_address( $data['ship'], 'shipping' );
 	$order->set_customer_note( $data['customer_note'] );
 	foreach ( $data['items'] as $item ) {
-		$item_id = $order->add_product( $item[0], $item[1] );
+		$product = clone $item[0];
+		$product->set_price( $item[4] );
+		$item_id = $order->add_product( $product, $item[1] );
 		if ( ! $item_id ) {
 			throw new Exception( 'Could not add a product to the order.' );
 		}
 		$order_item = $order->get_item( $item_id );
-		$subtotal = (float) wc_get_price_excluding_tax( $item[0], array( 'price' => $item[4], 'qty' => $item[1] ) );
+		$subtotal = (float) wc_get_price_excluding_tax( $product, array( 'qty' => $item[1] ) );
 		$order_item->set_subtotal( wc_format_decimal( $subtotal ) );
 		$order_item->set_total( wc_format_decimal( $subtotal ) );
 		if ( $item[2] > 0 ) {
@@ -1947,10 +1949,10 @@ function hfc_fast_order_page() {
 				<h2>Select Action</h2>
 				<div id="hfc-actions">
 					<div class="hfc-action-row">
-						<a href="<?php echo esc_url( admin_url( 'admin.php?page=hfc-fast-order' ) ); ?>" class="button button-small" id="hfc-new-order">Clear</a>
+						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update order and pay link">
 						<a class="button" id="hfc-view-order" aria-disabled="true">View in WC</a>
-						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update order and payment link">
 						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email order to customer</button>
+						<a href="<?php echo esc_url( admin_url( 'admin.php?page=hfc-fast-order' ) ); ?>" class="button button-small" id="hfc-new-order">Clear</a>
 					</div>
 				</div>
 			</div>
@@ -1958,7 +1960,7 @@ function hfc_fast_order_page() {
 	</form>
 	</div>
 	<?php
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.172', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.176', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
