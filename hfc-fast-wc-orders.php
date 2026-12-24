@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.190
+ * Version: 1.3.191
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -130,7 +130,7 @@ function hfc_fast_order_product_family_ids( array $ids ): array {
 
 function hfc_fast_order_search_catalog(): array {
 	$version   = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-	$cache_key = 'hfc_product_search_catalog_v17_' . $version;
+	$cache_key = 'hfc_product_search_catalog_v18_' . $version;
 	$catalog   = get_transient( $cache_key );
 	if ( ! is_array( $catalog ) ) {
 		$catalog = array();
@@ -403,14 +403,14 @@ function hfc_fast_order_product_data( $product ) {
 		'price' => html_entity_decode( wp_strip_all_tags( wc_price( wc_get_price_to_display( $product ) ) ), ENT_QUOTES, get_bloginfo( 'charset' ) ),
 		'unit_price' => (float) $product->get_price(),
 	) );
-	$data['inherit_parent_led'] = hfc_fast_order_variation_inherits_led_tag( $product, $data['tags'] );
+	$data['inherit_parent_led'] = hfc_fast_order_variation_inherits_led_tag( $product, $data['tags'], $data['parent_context'] );
 	$data['variation_option_has_led'] = $variation_option_has_led;
 	$data['is_led'] = hfc_fast_order_is_led_search_product( $data );
 	$data['search_type'] = hfc_fast_order_search_product_type( $data );
 	return $data;
 }
 
-function hfc_fast_order_variation_inherits_led_tag( $product, array $tags ): bool {
+function hfc_fast_order_variation_inherits_led_tag( $product, array $tags, string $parent_context ): bool {
 	if ( ! $product->is_type( 'variation' ) ) {
 		return false;
 	}
@@ -419,7 +419,9 @@ function hfc_fast_order_variation_inherits_led_tag( $product, array $tags ): boo
 		static fn( $tag ): bool => 1 === preg_match( '/\bled(?:\s+light)?\b/i', (string) $tag )
 			&& 0 === preg_match( '/(?:non[\s-]*led|no[\s-]*light|nled)/i', (string) $tag )
 	);
-	if ( ! $positive_led_tag ) {
+	$positive_parent_context = 1 === preg_match( '/\bled\b/i', $parent_context )
+		&& 0 === preg_match( '/(?:non[\s-]*led|no[\s-]*light|nled)/i', $parent_context );
+	if ( ! $positive_led_tag && ! $positive_parent_context ) {
 		return false;
 	}
 	$negative_text = implode( ' ', array(
@@ -496,7 +498,7 @@ function hfc_fast_order_is_led_search_product( array $data ): bool {
 		return true;
 	}
 	$inherit_parent_led = ! empty( $data['inherit_parent_led'] );
-	if ( $inherit_parent_led && preg_match( '/\bled(?:\s+light)?\b/i', $tags ) ) {
+	if ( $inherit_parent_led ) {
 		return true;
 	}
 	if ( empty( $data['variation_id'] ) && preg_match( '/\bled(?:\s+light)?\b/i', $tags ) ) {
@@ -1034,7 +1036,7 @@ add_action( 'wp_ajax_hfc_fast_order_products', function () {
 	$cache_key = '';
 	if ( '' !== $term ) {
 		$cache_version = absint( get_option( 'hfc_fast_order_search_cache_version', 1 ) );
-		$cache_key     = 'hfc_product_search_v62_' . $mode . '_' . md5( $term . '|' . $cache_version );
+		$cache_key     = 'hfc_product_search_v63_' . $mode . '_' . md5( $term . '|' . $cache_version );
 		$cached        = get_transient( $cache_key );
 		if ( is_array( $cached ) ) {
 			wp_send_json_success( $cached );
@@ -2019,7 +2021,7 @@ function hfc_fast_order_page() {
 	</div>
 	<?php
 	$hfc_email_base_color = sanitize_hex_color( (string) get_option( 'woocommerce_email_base_color', '#96588a' ) ) ?: '#96588a';
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.190', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.191', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
