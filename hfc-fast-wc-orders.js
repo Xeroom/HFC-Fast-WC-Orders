@@ -14,7 +14,7 @@
 	let shippingChoiceTouched = false;
 	let syncingShortcutQuery = false;
 	const shortcutSelections = new Map();
-	const draftVersion = 2;
+	const draftVersion = 3;
 	const draftMaxAge = 12 * 60 * 60 * 1000;
 	let draftTimer;
 	let draftDisabled = false;
@@ -239,6 +239,7 @@
 		try {
 			const draft = {
 				version: draftVersion,
+				loadedOrderNumber: loadedOrderNumber,
 				controls: draftControlValues(),
 				products: draftProducts(),
 				custom: draftCustomLines(),
@@ -648,6 +649,8 @@
 	const createOrder = document.getElementById('hfc-create-order');
 	const updateOrder = document.getElementById('hfc-update-order');
 	let createdOrder = 0;
+	let createdOrderNumber = '';
+	let loadedOrderNumber = '';
 
 	function showMessage(type, text, link) {
 		message.replaceChildren();
@@ -703,6 +706,7 @@
 					return;
 				}
 				createdOrder = response.data.id;
+				createdOrderNumber = String(response.data.number || '');
 				clearDraft(true);
 				showMessage('success', 'Order #' + response.data.number + (amendment ? ' updated.' : ' created.') + ' Share this payment link with the customer:', response.data.paymentUrl);
 				viewLink.href = response.data.viewUrl;
@@ -736,6 +740,7 @@
 			return control ? control.value.trim() : '';
 		}
 		return {
+			orderNumber: createdOrderNumber || loadedOrderNumber,
 			customerName: [field('first_name'), field('last_name')].filter(Boolean).join(' '),
 			customerNote: field('customer_note'),
 			lines: Array.from(items.querySelectorAll('tr[data-hfc-product]')).map(function (row) {
@@ -808,6 +813,7 @@
 		const bodyElement = doc.createElement('div');
 		bodyElement.id = 'body';
 		appendPreviewText(doc, bodyElement, 'h2', 'Invoice details');
+		appendPreviewText(doc, bodyElement, 'p', snapshot.orderNumber ? 'Order number: #' + snapshot.orderNumber : 'Order number: Not assigned yet');
 		appendPreviewText(doc, bodyElement, 'p', snapshot.customerName ? 'Hi ' + snapshot.customerName + ',' : 'Hi,');
 		appendPreviewText(doc, bodyElement, 'p', 'Please review the details below. A payment link will be provided after the invoice is created.');
 
@@ -1379,6 +1385,7 @@
 	function loadOrder(order) {
 		const updateable = Boolean(order.updateable);
 		amendOrderId.value = updateable ? String(order.id) : '0';
+		loadedOrderNumber = updateable ? String(order.number || '') : '';
 		document.getElementById('hfc-existing-order').value = String(order.number);
 		updateOrder.disabled = !updateable;
 		customerId.value = String(order.customer_id || 0);
@@ -1439,6 +1446,7 @@
 			}
 		});
 		createdOrder = 0;
+		createdOrderNumber = '';
 		createOrder.disabled = false;
 		emailButton.disabled = true;
 		viewLink.removeAttribute('href');
@@ -1643,6 +1651,7 @@
 		shippingChoiceTouched = document.getElementById('hfc-shipping-choice-touched').value === '1';
 		if (amendOrderId.value !== '0') {
 			updateOrder.disabled = false;
+			loadedOrderNumber = typeof draft.loadedOrderNumber === 'string' ? draft.loadedOrderNumber : '';
 			customerSelected.textContent = 'Updating existing order #' + (document.getElementById('hfc-existing-order').value || amendOrderId.value);
 		}
 		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
