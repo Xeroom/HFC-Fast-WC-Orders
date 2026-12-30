@@ -617,6 +617,11 @@
 	});
 
 	const ignored = ['customer_note', 'private_note', 'first_name', 'last_name', 'email', 'phone', 'address_1', 'ship_first_name', 'ship_last_name', 'ship_address_1'];
+	form.addEventListener('keydown', function (event) {
+		if (event.key === 'Enter' && event.target instanceof HTMLInputElement) {
+			event.preventDefault();
+		}
+	});
 	form.addEventListener('input', function (event) {
 		const target = event.target;
 		scheduleDraftSave();
@@ -640,7 +645,8 @@
 	const previewButton = document.getElementById('hfc-preview-order');
 	const viewLink = document.getElementById('hfc-view-order');
 	const amendOrderId = document.getElementById('hfc-amend-order-id');
-	const submitOrder = document.getElementById('hfc-submit-order');
+	const createOrder = document.getElementById('hfc-create-order');
+	const updateOrder = document.getElementById('hfc-update-order');
 	let createdOrder = 0;
 
 	function showMessage(type, text, link) {
@@ -668,36 +674,46 @@
 	form.addEventListener('submit', function (event) {
 		event.preventDefault();
 		if (createdOrder) return;
+		const submit = event.submitter || createOrder;
+		const amendment = submit === updateOrder;
+		if (amendment && amendOrderId.value === '0') {
+			showMessage('error', 'Order not updated: load an existing order first.');
+			return;
+		}
 		if (!items.querySelector('input')) {
 			status.textContent = 'Add at least one product.';
-			showMessage('error', 'Order not created: add at least one product.');
+			showMessage('error', 'Order not ' + (amendment ? 'updated' : 'created') + ': add at least one product.');
 			search.focus();
 			return;
 		}
-		const submit = form.querySelector('input[type="submit"]');
 		selectFallbackShippingChoice();
-		submit.disabled = true;
-		const amendment = amendOrderId.value !== '0';
-		showMessage('info', amendment ? 'Amending order…' : 'Creating order…');
+		createOrder.disabled = true;
+		updateOrder.disabled = true;
+		showMessage('info', amendment ? 'Updating order…' : 'Creating order…');
 		saveDraft();
-		post('hfc_fast_order_create', new FormData(form), hfcFastOrder.createNonce)
+		const body = new FormData(form);
+		body.set('order_action', amendment ? 'update' : 'create');
+		body.set('amend_order_id', amendment ? amendOrderId.value : '0');
+		post('hfc_fast_order_create', body, hfcFastOrder.createNonce)
 			.then(function (response) {
 				if (!response.success) {
-					submit.disabled = false;
-					showMessage('error', 'Order not created: ' + (typeof response.data === 'string' ? response.data : 'an unexpected error occurred.'));
+					createOrder.disabled = false;
+					updateOrder.disabled = amendOrderId.value === '0';
+					showMessage('error', 'Order not ' + (amendment ? 'updated' : 'created') + ': ' + (typeof response.data === 'string' ? response.data : 'an unexpected error occurred.'));
 					return;
 				}
 				createdOrder = response.data.id;
 				clearDraft(true);
-				showMessage('success', 'Order #' + response.data.number + (amendment ? ' amended.' : ' created.') + ' Share this payment link with the customer:', response.data.paymentUrl);
+				showMessage('success', 'Order #' + response.data.number + (amendment ? ' updated.' : ' created.') + ' Share this payment link with the customer:', response.data.paymentUrl);
 				viewLink.href = response.data.viewUrl;
 				viewLink.classList.add('button-primary');
 				viewLink.removeAttribute('aria-disabled');
 				emailButton.disabled = false;
 			})
 			.catch(function () {
-				submit.disabled = false;
-				showMessage('error', 'Order not created: the request failed. Check Orders before trying again.');
+				createOrder.disabled = false;
+				updateOrder.disabled = amendOrderId.value === '0';
+				showMessage('error', 'Order not ' + (amendment ? 'updated' : 'created') + ': the request failed. Check Orders before trying again.');
 			});
 	});
 
@@ -1363,7 +1379,7 @@
 	function loadOrder(order) {
 		amendOrderId.value = String(order.id);
 		document.getElementById('hfc-existing-order').value = String(order.number);
-		submitOrder.value = 'Amend and pay link';
+		updateOrder.disabled = false;
 		customerId.value = String(order.customer_id || 0);
 		fields.forEach(function (name) {
 			if (form.elements[name]) form.elements[name].value = order.billing[name] || '';
@@ -1372,7 +1388,7 @@
 			const source = name.replace(/^ship_/, '');
 			if (form.elements[name]) form.elements[name].value = order.shipping[source] || '';
 		});
-		customerSelected.textContent = 'Amending order #' + order.number;
+		customerSelected.textContent = 'Updating order #' + order.number;
 		document.getElementById('hfc-ship-different').checked = Boolean(order.ship_different);
 		document.getElementById('hfc-ship-fields').hidden = !order.ship_different;
 		document.getElementById('hfc-customer-note').value = order.customer_note || '';
@@ -1420,18 +1436,19 @@
 			}
 		});
 		createdOrder = 0;
+		createOrder.disabled = false;
 		emailButton.disabled = true;
 		viewLink.removeAttribute('href');
 		viewLink.classList.remove('button-primary');
 		viewLink.setAttribute('aria-disabled', 'true');
-		showMessage('success', 'Order #' + order.number + ' loaded for amendment.');
+		showMessage('success', 'Order #' + order.number + ' loaded for update.');
 		schedulePreview(0);
 	}
 
-	function requestOrder() {
+	function requestOrder(orderNumber) {
 		const input = document.getElementById('hfc-existing-order');
 		const button = document.getElementById('hfc-load-order');
-		const orderNumber = input.value.trim();
+		orderNumber = String(orderNumber || input.value).trim();
 		if (!orderNumber) {
 			input.focus();
 			return;
@@ -1449,7 +1466,10 @@
 			})
 			.then(function (response) {
 				if (!response.success) throw new Error(typeof response.data === 'string' ? response.data : 'Unable to load order.');
+				input.value = String(orderNumber);
 				loadOrder(response.data);
+				document.getElementById('hfc-order-search').value = '';
+				document.getElementById('hfc-order-results').replaceChildren();
 			})
 			.catch(function (error) {
 				showMessage('error', error.message || 'Unable to load order.');
@@ -1457,11 +1477,86 @@
 			.then(function () { button.disabled = false; });
 	}
 
-	document.getElementById('hfc-load-order').addEventListener('click', requestOrder);
+	document.getElementById('hfc-load-order').addEventListener('click', function () { requestOrder(); });
 	document.getElementById('hfc-existing-order').addEventListener('keydown', function (event) {
 		if (event.key === 'Enter') {
 			event.preventDefault();
 			requestOrder();
+		}
+	});
+
+	const orderSearch = document.getElementById('hfc-order-search');
+	const orderResults = document.getElementById('hfc-order-results');
+	let orderSearchTimer;
+	let orderSearchSequence = 0;
+	const orderSearchCache = new Map();
+
+	function renderOrders(orders) {
+		orderResults.replaceChildren();
+		if (!orders.length) {
+			orderResults.textContent = 'No unpaid orders found.';
+			return;
+		}
+		orders.forEach(function (order) {
+			const button = document.createElement('button');
+			button.type = 'button';
+			button.className = 'button';
+			button.setAttribute('role', 'option');
+			button.textContent = order.label;
+			button.addEventListener('click', function () { requestOrder(order.number); });
+			orderResults.appendChild(button);
+		});
+	}
+
+	function searchOrders() {
+		const current = ++orderSearchSequence;
+		const term = orderSearch.value.trim();
+		if (term.length < 2) {
+			orderResults.replaceChildren();
+			return;
+		}
+		const cacheKey = term.toLowerCase();
+		if (orderSearchCache.has(cacheKey)) {
+			renderOrders(orderSearchCache.get(cacheKey));
+			return;
+		}
+		orderResults.textContent = 'Searching…';
+		get('hfc_fast_order_search', term)
+			.then(function (response) {
+				if (current !== orderSearchSequence) return;
+				if (!response.success) throw new Error('Search failed');
+				orderSearchCache.set(cacheKey, response.data);
+				renderOrders(response.data);
+			})
+			.catch(function () {
+				if (current === orderSearchSequence) orderResults.textContent = 'Unable to search orders.';
+			});
+	}
+
+	orderSearch.addEventListener('input', function () {
+		clearTimeout(orderSearchTimer);
+		orderSearchSequence++;
+		orderResults.textContent = orderSearch.value.trim() ? 'Searching…' : '';
+		orderSearchTimer = setTimeout(searchOrders, 150);
+	});
+
+	orderSearch.addEventListener('keydown', function (event) {
+		if (event.key === 'Escape') {
+			clearTimeout(orderSearchTimer);
+			orderSearchSequence++;
+			orderResults.replaceChildren();
+		} else if (event.key === 'ArrowDown') {
+			const first = orderResults.querySelector('button');
+			if (first) {
+				event.preventDefault();
+				first.focus();
+			}
+		} else if (event.key === 'Enter') {
+			const first = orderResults.querySelector('button');
+			if (first) {
+				event.preventDefault();
+				first.click();
+			}
 		}
 	});
 
@@ -1538,8 +1633,8 @@
 		});
 		shippingChoiceTouched = document.getElementById('hfc-shipping-choice-touched').value === '1';
 		if (amendOrderId.value !== '0') {
-			submitOrder.value = 'Amend and pay link';
-			customerSelected.textContent = 'Amending existing order #' + (document.getElementById('hfc-existing-order').value || amendOrderId.value);
+			updateOrder.disabled = false;
+			customerSelected.textContent = 'Updating existing order #' + (document.getElementById('hfc-existing-order').value || amendOrderId.value);
 		}
 		document.getElementById('hfc-ship-fields').hidden = !shipToggle.checked;
 		const selectedCustomer = document.getElementById('hfc-customer-id').value;

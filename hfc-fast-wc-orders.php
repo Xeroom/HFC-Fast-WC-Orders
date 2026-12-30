@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.191
+ * Version: 1.3.193
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -809,6 +809,54 @@ function hfc_fast_order_loadable( $order ): bool {
 		&& ! in_array( $order->get_status(), array( 'processing', 'completed', 'cancelled', 'refunded' ), true );
 }
 
+add_action( 'wp_ajax_hfc_fast_order_search', function () {
+	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
+		wp_send_json_error( 'Not allowed.', 403 );
+	}
+	check_ajax_referer( 'hfc_fast_order_products', 'nonce' );
+	$term = isset( $_GET['term'] ) && is_string( $_GET['term'] ) ? sanitize_text_field( wp_unslash( $_GET['term'] ) ) : '';
+	$out  = array();
+	if ( strlen( $term ) >= 2 ) {
+		$statuses = array_diff(
+			array_keys( wc_get_order_statuses() ),
+			array( 'wc-processing', 'wc-completed', 'wc-cancelled', 'wc-refunded' )
+		);
+		for ( $page = 1; $page <= 5 && count( $out ) < 10; $page++ ) {
+			$orders = wc_get_orders(
+				array(
+					'limit'   => 100,
+					'paged'   => $page,
+					's'       => $term,
+					'status'  => $statuses,
+					'orderby' => 'date',
+					'order'   => 'DESC',
+				)
+			);
+			foreach ( $orders as $order ) {
+				$first_name = (string) $order->get_billing_first_name();
+				$last_name  = (string) $order->get_billing_last_name();
+				$full_name  = trim( $first_name . ' ' . $last_name );
+				if ( ! hfc_fast_order_loadable( $order ) || ( false === stripos( $first_name, $term ) && false === stripos( $last_name, $term ) && false === stripos( $full_name, $term ) ) ) {
+					continue;
+				}
+				$date = $order->get_date_created();
+				$out[] = array(
+					'id'     => $order->get_id(),
+					'number' => $order->get_order_number(),
+					'label'  => trim( $full_name . ' — Order #' . $order->get_order_number() . ( $date ? ' — ' . $date->date_i18n( (string) get_option( 'date_format' ) ) : '' ) . ' — ' . hfc_fast_order_money( $order->get_total() ) ),
+				);
+				if ( count( $out ) >= 10 ) {
+					break;
+				}
+			}
+			if ( count( $orders ) < 100 ) {
+				break;
+			}
+		}
+	}
+	wp_send_json_success( $out );
+} );
+
 add_action( 'wp_ajax_hfc_fast_order_load', function () {
 	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
 		wp_send_json_error( 'Not allowed.', 403 );
@@ -1169,7 +1217,7 @@ function hfc_fast_order_amount( $key ) {
 	return (float) $value;
 }
 
-function hfc_fast_order_parse( $strict ) {
+function hfc_fast_order_parse( $strict, $amend_order_id = null ) {
 	$fields = array();
 	foreach ( array( 'first_name', 'last_name', 'email', 'phone', 'address_1', 'address_2', 'city', 'postcode', 'country', 'state' ) as $key ) {
 		$fields[ $key ] = hfc_fast_order_text( $key );
@@ -1241,7 +1289,7 @@ function hfc_fast_order_parse( $strict ) {
 	}
 	$items     = array();
 	$quantities = array();
-	$amend_order_id = absint( hfc_fast_order_text( 'amend_order_id' ) );
+	$amend_order_id = absint( null === $amend_order_id ? hfc_fast_order_text( 'amend_order_id' ) : $amend_order_id );
 	$amend_order = $amend_order_id ? wc_get_order( $amend_order_id ) : false;
 	$is_amendment = $amend_order instanceof WC_Order;
 	$decimals   = wc_get_price_decimals();
@@ -1758,7 +1806,7 @@ function hfc_fast_order_page() {
 		.hfc-custom-line-icon svg{width:32px;height:32px;fill:none;stroke:currentColor;stroke-linecap:round;stroke-linejoin:round;stroke-width:1.8}
 		.hfc-custom-line-icon.is-special{background:transparent}
 		.hfc-custom-line-icon.is-special svg{width:46px;height:46px;stroke:none}
-		#hfc-results .button,#hfc-customer-results .button{display:block;margin-bottom:2px;text-align:left;height:auto;min-height:0;padding:1px 8px;line-height:1.7;font-size:13px;white-space:normal}
+		#hfc-results .button,#hfc-customer-results .button,#hfc-order-results .button{display:block;margin-bottom:2px;text-align:left;height:auto;min-height:0;padding:1px 8px;line-height:1.7;font-size:13px;white-space:normal}
 		#hfc-results{width:100%;max-height:248px;overflow-y:auto;box-sizing:border-box}
 		#hfc-results .button{width:100%;box-sizing:border-box}
 		#hfc-results .hfc-product-result-summary{display:block;font-weight:600;line-height:1.35}
@@ -1774,10 +1822,10 @@ function hfc_fast_order_page() {
 		.hfc-search-shortcut-row .button{flex:1 1 0;min-height:24px;margin:0;padding:0 5px;line-height:22px}
 		.hfc-search-shortcut-row .button[aria-pressed=true]{background:#2271b1;border-color:#2271b1;color:#fff;box-shadow:none}
 		.hfc-search-shortcut-row .hfc-search-row-clear{flex:0 0 28px;width:28px;padding:0;font-size:16px}
-		#hfc-customer-results{max-height:250px;overflow-y:auto;background:#fff;border:1px solid #c3c4c7;border-top:0;box-shadow:0 2px 6px rgba(0,0,0,.16)}
-		#hfc-customer-results:empty{display:none;border:0;box-shadow:none}
-		#hfc-customer-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
-		#hfc-customer-results .button:hover,#hfc-customer-results .button:focus{background:#2271b1;color:#fff}
+		#hfc-customer-results,#hfc-order-results{max-height:250px;overflow-y:auto;background:#fff;border:1px solid #c3c4c7;border-top:0;box-shadow:0 2px 6px rgba(0,0,0,.16)}
+		#hfc-customer-results:empty,#hfc-order-results:empty{display:none;border:0;box-shadow:none}
+		#hfc-customer-results .button,#hfc-order-results .button{width:100%;box-sizing:border-box;margin:0;border:0;border-bottom:1px solid #dcdcde;background:#fff;border-radius:0}
+		#hfc-customer-results .button:hover,#hfc-customer-results .button:focus,#hfc-order-results .button:hover,#hfc-order-results .button:focus{background:#2271b1;color:#fff}
 		#hfc-items-table thead th{background:#f6f7f7;line-height:1.25;white-space:normal!important}
 		#hfc-items-table th:nth-child(n+2),#hfc-items-table td:nth-child(n+2){text-align:right;white-space:nowrap}
 		#hfc-items-table tbody td:first-child{text-align:left;white-space:normal}
@@ -1943,6 +1991,9 @@ function hfc_fast_order_page() {
 						<input id="hfc-existing-order" name="amend_order_number" type="text" inputmode="numeric" placeholder="Enter order number" autocomplete="off">
 						<button type="button" class="button button-small" id="hfc-load-order">Load</button>
 					</div>
+					<label for="hfc-order-search">Search existing orders by customer name</label>
+					<input id="hfc-order-search" type="search" placeholder="First or last name…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-order-results">
+					<div id="hfc-order-results" role="listbox" aria-live="polite"></div>
 					<label for="hfc-customer-search">Search existing customers</label>
 					<input id="hfc-customer-search" type="search" placeholder="Name or email…" autocomplete="off" aria-autocomplete="list" aria-controls="hfc-customer-results">
 					<div id="hfc-customer-results" role="listbox" aria-live="polite"></div>
@@ -2008,7 +2059,8 @@ function hfc_fast_order_page() {
 				<h2>Order Actions</h2>
 				<div id="hfc-actions">
 					<div class="hfc-action-row">
-						<input type="submit" class="button button-primary" id="hfc-submit-order" value="Create/update and pay link">
+						<button type="submit" class="button button-primary" id="hfc-create-order" name="order_action" value="create">Create new order and pay link</button>
+						<button type="submit" class="button button-primary" id="hfc-update-order" name="order_action" value="update" disabled>Update existing order and pay link</button>
 						<button type="button" class="button" id="hfc-preview-order">Preview</button>
 						<a class="button" id="hfc-view-order" aria-disabled="true">View in WC</a>
 						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email to customer</button>
@@ -2021,7 +2073,7 @@ function hfc_fast_order_page() {
 	</div>
 	<?php
 	$hfc_email_base_color = sanitize_hex_color( (string) get_option( 'woocommerce_email_base_color', '#96588a' ) ) ?: '#96588a';
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.191', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.193', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
@@ -2045,9 +2097,20 @@ function hfc_fast_order_create() {
 	if ( ! current_user_can( 'manage_woocommerce' ) || ! class_exists( 'WooCommerce' ) ) {
 		throw new Exception( 'Not allowed.' );
 	}
-	$data           = hfc_fast_order_parse( true );
+	$order_action   = sanitize_key( hfc_fast_order_text( 'order_action' ) );
+	$submitted_id   = absint( hfc_fast_order_text( 'amend_order_id' ) );
+	if ( '' === $order_action ) {
+		$order_action = $submitted_id ? 'update' : 'create';
+	}
+	if ( ! in_array( $order_action, array( 'create', 'update' ), true ) ) {
+		throw new Exception( 'Invalid order action.' );
+	}
+	$amend_order_id = 'update' === $order_action ? $submitted_id : 0;
+	if ( 'update' === $order_action && ! $amend_order_id ) {
+		throw new Exception( 'Load an existing order before updating it.' );
+	}
+	$data           = hfc_fast_order_parse( true, $amend_order_id );
 	$rates          = hfc_fast_order_rates( $data );
-	$amend_order_id = absint( hfc_fast_order_text( 'amend_order_id' ) );
 	$order          = $amend_order_id ? wc_get_order( $amend_order_id ) : false;
 	$is_amendment   = (bool) $amend_order_id;
 	$amendment_snapshot = array();
