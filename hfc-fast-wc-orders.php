@@ -4,7 +4,7 @@ declare(strict_types=1);
 /**
  * Plugin Name: HFC Fast WC Orders
  * Description: Create WooCommerce orders quickly and share a payment link.
- * Version: 1.3.194
+ * Version: 1.3.195
  * Requires Plugins: woocommerce
  * GitHub Plugin URI: Xeroom/HFC-Fast-WC-Orders
  * Primary Branch: main
@@ -2058,8 +2058,8 @@ function hfc_fast_order_page() {
 				<h2>Order Actions</h2>
 				<div id="hfc-actions">
 					<div class="hfc-action-row">
-						<button type="submit" class="button button-primary" id="hfc-create-order" name="order_action" value="create">Create new order and pay link</button>
-						<button type="submit" class="button button-primary" id="hfc-update-order" name="order_action" value="update" disabled>Update existing order and pay link</button>
+						<button type="submit" class="button button-primary" id="hfc-create-order" name="order_action" value="create">Create new</button>
+						<button type="submit" class="button button-primary" id="hfc-update-order" name="order_action" value="update" disabled>Update existing</button>
 						<button type="button" class="button" id="hfc-preview-order">Preview</button>
 						<a class="button" id="hfc-view-order" aria-disabled="true">View in WC</a>
 						<button type="button" class="button button-primary" id="hfc-email-order" disabled>Email to customer</button>
@@ -2072,7 +2072,7 @@ function hfc_fast_order_page() {
 	</div>
 	<?php
 	$hfc_email_base_color = sanitize_hex_color( (string) get_option( 'woocommerce_email_base_color', '#96588a' ) ) ?: '#96588a';
-	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.194', true );
+	wp_enqueue_script( 'hfc-fast-order', plugin_dir_url( __FILE__ ) . 'hfc-fast-wc-orders.js', array(), '1.3.195', true );
 	wp_localize_script( 'hfc-fast-order', 'hfcFastOrder', array(
 		'ajaxUrl'     => admin_url( 'admin-ajax.php' ),
 		'nonce'       => wp_create_nonce( 'hfc_fast_order_products' ),
