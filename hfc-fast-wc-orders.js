@@ -1377,9 +1377,10 @@
 	});
 
 	function loadOrder(order) {
-		amendOrderId.value = String(order.id);
+		const updateable = Boolean(order.updateable);
+		amendOrderId.value = updateable ? String(order.id) : '0';
 		document.getElementById('hfc-existing-order').value = String(order.number);
-		updateOrder.disabled = false;
+		updateOrder.disabled = !updateable;
 		customerId.value = String(order.customer_id || 0);
 		fields.forEach(function (name) {
 			if (form.elements[name]) form.elements[name].value = order.billing[name] || '';
@@ -1388,7 +1389,9 @@
 			const source = name.replace(/^ship_/, '');
 			if (form.elements[name]) form.elements[name].value = order.shipping[source] || '';
 		});
-		customerSelected.textContent = 'Updating order #' + order.number;
+		customerSelected.textContent = updateable
+			? 'Updating order #' + order.number
+			: 'Order #' + order.number + ' loaded as a new order template';
 		document.getElementById('hfc-ship-different').checked = Boolean(order.ship_different);
 		document.getElementById('hfc-ship-fields').hidden = !order.ship_different;
 		document.getElementById('hfc-customer-note').value = order.customer_note || '';
@@ -1441,11 +1444,16 @@
 		viewLink.removeAttribute('href');
 		viewLink.classList.remove('button-primary');
 		viewLink.setAttribute('aria-disabled', 'true');
-		showMessage('success', 'Order #' + order.number + ' loaded for update.');
+		showMessage(
+			'success',
+			updateable
+				? 'Order #' + order.number + ' loaded for update.'
+				: 'Order #' + order.number + ' loaded as a template. Use Create new order to create a separate order.'
+		);
 		schedulePreview(0);
 	}
 
-	function requestOrder(orderNumber) {
+	function requestOrder(orderNumber, loadAsTemplate) {
 		const input = document.getElementById('hfc-existing-order');
 		const button = document.getElementById('hfc-load-order');
 		orderNumber = String(orderNumber || input.value).trim();
@@ -1459,6 +1467,7 @@
 			nonce: hfcFastOrder.nonce,
 			order_number: orderNumber
 		});
+		if (loadAsTemplate) params.set('load_as_template', '1');
 		fetch(hfcFastOrder.ajaxUrl + '?' + params.toString(), { credentials: 'same-origin' })
 			.then(function (response) {
 				if (!response.ok) throw new Error('Request failed');
@@ -1494,7 +1503,7 @@
 	function renderOrders(orders) {
 		orderResults.replaceChildren();
 		if (!orders.length) {
-			orderResults.textContent = 'No unpaid orders found.';
+			orderResults.textContent = 'No existing orders found.';
 			return;
 		}
 		orders.forEach(function (order) {
@@ -1503,7 +1512,7 @@
 			button.className = 'button';
 			button.setAttribute('role', 'option');
 			button.textContent = order.label;
-			button.addEventListener('click', function () { requestOrder(order.number); });
+			button.addEventListener('click', function () { requestOrder(order.number, true); });
 			orderResults.appendChild(button);
 		});
 	}
